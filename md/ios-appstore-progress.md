@@ -163,7 +163,7 @@ App Store는 Sign in with Apple로 대응했으므로 iOS에는 불필요하지�
 구글플레이 심사에는 필요하다.
 
 - 앱 화면: `app/reviewer-login.js` (로그인 화면에서 **로고 7번 탭**으로 진입)
-- 계정: `reviewer@teeup.run` / `reviewer1234!` (DB에 존재 확인됨)
+- 계정: `reviewer@teeup.run` / `<리뷰어 비밀번호 — App Store Connect 심사 정보 참고>` (DB에 존재 확인됨)
 - 백엔드: `POST /api/v1/auth/login` — **`origin/dev`에 구현되어 있으나 운영 미배포**
   (커밋 `f2b1769`, PR #43)
 
