@@ -14,7 +14,7 @@
 | `expo-updates` 의존성 추가 | ☑ (`~29.0.20`) |
 | `app.json` 에 `runtimeVersion` (`appVersion` 정책) | ☑ |
 | `app.json` 에 `updates.url` | ☑ `https://u.expo.dev/e3e81f6c-8e50-40e3-a2dd-f5364afa2205` |
-| Expo 프로젝트 | ☑ `jungeuilab/teeup` — projectId `e3e81f6c-8e50-40e3-a2dd-f5364afa2205` |
+| Expo 프로젝트 | ☑ `justicelab/teeup` — projectId `e3e81f6c-8e50-40e3-a2dd-f5364afa2205` |
 | `eas.json` 채널 (development / preview / production) | ☑ |
 | iOS 새 빌드 심사 | ☐ |
 | Android 새 빌드 심사 | ☐ |
@@ -29,7 +29,7 @@
 `app.json` 에 아래가 들어가 있다. 다시 실행할 필요 없다.
 
 ```json
-"owner": "jungeuilab",
+"owner": "justicelab",
 "extra": { "eas": { "projectId": "e3e81f6c-8e50-40e3-a2dd-f5364afa2205" } },
 "runtimeVersion": { "policy": "appVersion" },
 "updates": { "url": "https://u.expo.dev/e3e81f6c-8e50-40e3-a2dd-f5364afa2205", ... }
