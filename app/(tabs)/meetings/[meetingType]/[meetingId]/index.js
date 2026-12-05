@@ -50,7 +50,7 @@ import {
   createUpdateUserInfoHandler,
 } from '@/lib/handler/meetings';
 import { navigateWithCap } from '@/lib/navigation/cappedHistory';
-import { useFormationHistory } from '@/lib/storage/useFormationHistory';
+import { useFormationHistory } from '@/lib/util/formationHistory';
 import {
   buildUserInfoFromProfile,
   extractData,
@@ -243,8 +243,6 @@ export default function MeetingDetailScreen() {
   const [scoreModalOpen, setScoreModalOpen] = useState(false);
   const [previewTeams, setPreviewTeams] = useState([]);
   const [previewFormation, setPreviewFormation] = useState(null);
-  // 사용설명서대로 '나중에 다시 보기' 위해 모임별로 기기에 저장한다.
-  const [formationHistory, setFormationHistory] = useFormationHistory(meetingIdValue);
   const [participantsLoaded, setParticipantsLoaded] = useState(false);
   const [guestModalOpen, setGuestModalOpen] = useState(false);
   const [closeApplicationModalOpen, setCloseApplicationModalOpen] = useState(false);
@@ -643,11 +641,6 @@ export default function MeetingDetailScreen() {
     [router]
   );
 
-  const handleSaveHistory = useMemo(
-    () => createSaveHistoryHandler({ previewTeams, setFormationHistory }),
-    [previewTeams, setFormationHistory]
-  );
-
   const handleRestoreHistory = useMemo(
     () => createRestoreHistoryHandler({ setTeams }),
     [setTeams]
@@ -1028,6 +1021,17 @@ export default function MeetingDetailScreen() {
   const isManager = useMemo(
     () => hasManagerPermission,
     [hasManagerPermission]
+  );
+
+  // 사용설명서대로 '나중에 다시 보기' 위해 서버에 모임별로 남긴다. 운영진끼리 같은 기록을 본다.
+  const { history: formationHistory, addHistory: addFormationHistory } = useFormationHistory(
+    meetingIdValue,
+    { enabled: isManager }
+  );
+
+  const handleSaveHistory = useMemo(
+    () => createSaveHistoryHandler({ previewTeams, addFormationHistory, alert: Alert.alert }),
+    [previewTeams, addFormationHistory]
   );
 
   const settlementFeatureEnabled = useMemo(

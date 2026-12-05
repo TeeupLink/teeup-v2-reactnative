@@ -1,7 +1,6 @@
 import { Platform } from 'react-native';
 
 import { getErrorMessage } from '@/lib/api/apiClient';
-import { FORMATION_HISTORY_LIMIT } from '@/lib/storage/formationHistoryStore';
 import { getMeetingTypeValue } from '@/lib/util/meetingUtils';
 import { ensureProfileCompleted } from '@/lib/util/mypageUtils';
 
@@ -439,18 +438,15 @@ export function createConfirmSettlementHandler({ meetingIdValue, confirmSettleme
     };
 }
 
-export function createSaveHistoryHandler({ previewTeams, setFormationHistory }) {
-    return () => {
+export function createSaveHistoryHandler({ previewTeams, addFormationHistory, alert }) {
+    return async () => {
         if (!previewTeams.length) return;
-        setFormationHistory((prev) => [
-            {
-                id: Date.now(),
-                title: `편성 ${prev.length + 1}`,
-                created_at: new Date().toLocaleString('ko-KR'),
-                teams: previewTeams,
-            },
-            ...prev,
-        ].slice(0, FORMATION_HISTORY_LIMIT));
+        try {
+            const saved = await addFormationHistory(previewTeams);
+            alert?.('저장 완료', `${saved?.title || '편성안'}을(를) 히스토리에 저장했습니다.`);
+        } catch (error) {
+            alert?.('오류', error?.message || '편성 히스토리 저장에 실패했습니다.');
+        }
     };
 }
 
