@@ -194,10 +194,6 @@ async function getRound(id) {
   return apiClient.get(`/rounds/${id}`);
 }
 
-async function getRoundScoreStats(id) {
-  return apiClient.get(`/rounds/${id}/score-stats`);
-}
-
 async function createRound(data, config = {}) {
   return apiClient.post('/rounds/', data, config);
 }
@@ -429,7 +425,6 @@ async function getGuests(meetingId) {
 export const roundsApi = {
   getRounds,
   getRound,
-  getRoundScoreStats,
   createRound,
   updateRound,
   deleteRound,
@@ -781,26 +776,6 @@ async function deleteClub(clubId) {
   return apiClient.delete(`/clubs/${clubId}`);
 }
 
-async function getClubApplications(params = {}) {
-  return apiClient.get('/clubs/applications', { params });
-}
-
-async function getMyClubApplications(params = {}) {
-  return apiClient.get('/clubs/applications/my', { params });
-}
-
-async function getClubApplication(applicationId) {
-  return apiClient.get(`/clubs/applications/${applicationId}`);
-}
-
-async function updateClubApplication(applicationId, data) {
-  return apiClient.put(`/clubs/applications/${applicationId}`, data);
-}
-
-async function cancelClubApplication(applicationId) {
-  return apiClient.put(`/clubs/applications/${applicationId}/cancel`, null);
-}
-
 async function getClubs(params = {}) {
   return apiClient.get('/clubs/', { params: buildClubStatusParams(params) });
 }
@@ -934,32 +909,8 @@ async function deleteClubFee(clubId, feeId) {
   return apiClient.delete(`/clubs/${clubId}/fees/${feeId}`);
 }
 
-async function getClubActivities(clubId, params = {}) {
-  return apiClient.get(`/clubs/${clubId}/activities`, { params });
-}
-
-async function createClubActivity(clubId, data) {
-  return apiClient.post(`/clubs/${clubId}/activities`, data);
-}
-
-async function updateClubActivity(clubId, activityId, data) {
-  return apiClient.put(`/clubs/${clubId}/activities/${activityId}`, data);
-}
-
-async function deleteClubActivity(clubId, activityId) {
-  return apiClient.delete(`/clubs/${clubId}/activities/${activityId}`);
-}
-
 async function getClubStats(clubId, params = {}) {
   return apiClient.get(`/clubs/${clubId}/stats`, { params });
-}
-
-async function uploadClubFile(clubId, formData) {
-  return apiClient.upload(`/clubs/${clubId}/upload`, formData, {
-    headers: {
-      'Content-Type': 'multipart/form-data',
-    },
-  });
 }
 
 export const clubsApi = {
@@ -967,11 +918,6 @@ export const clubsApi = {
   createClub,
   updateClub,
   deleteClub,
-  getClubApplications,
-  getMyClubApplications,
-  getClubApplication,
-  updateClubApplication,
-  cancelClubApplication,
   getClubs,
   getMyClubs,
   getClub,
@@ -1005,12 +951,7 @@ export const clubsApi = {
   createClubFee,
   updateClubFee,
   deleteClubFee,
-  getClubActivities,
-  createClubActivity,
-  updateClubActivity,
-  deleteClubActivity,
   getClubStats,
-  uploadClubFile,
 };
 
 async function getActiveTerms() {
@@ -1258,9 +1199,6 @@ export const clubApi = {
   createClub,
   updateClub,
   deleteClub,
-  getClubApplications,
-  getClubApplication,
-  updateClubApplication,
   getClubMembership,
   getTerms,
 };
