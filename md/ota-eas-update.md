@@ -137,8 +137,20 @@ npx eas-cli build -p android --profile production
 ```bash
 git checkout main && git pull
 npm ci
-npx eas-cli update --branch production --message "무엇을 고쳤는지"
+
+# 플랫폼별로 따로 낸다. 한 번에 내면 안 된다 (아래 ⚠).
+EAS_BUILD_PLATFORM=ios     npx eas-cli update --branch production --platform ios     --message "무엇을 고쳤는지"
+EAS_BUILD_PLATFORM=android npx eas-cli update --branch production --platform android --message "무엇을 고쳤는지"
 ```
+
+> ⚠ `app.config.js` 는 `EAS_BUILD_PLATFORM` 으로 플랫폼을 정하고, 없으면 `android` 로 본다.
+> 그 값으로 Google OAuth 클라이언트 ID·리다이렉트 URI 를 골라 `extra` 에 넣는데, OTA 는 이 `extra`
+> 까지 갈아 끼운다. `--platform` 없이 한 번에 내면 iOS 업데이트에도 안드로이드 값이 들어가
+> iOS Google 로그인이 깨질 수 있다.
+>
+> 번들에 들어가는 API 주소·OAuth 값은 **명령을 돌리는 컴퓨터의 `.env`** 에서 읽는다.
+> `.env` 가 없거나 개발용이면 그 값으로 운영 앱이 바뀐다. 내기 전에 `EXPO_PUBLIC_API_BASE_URL` 이
+> `https://www.teeup.kr` 인지 확인한다.
 
 `--branch production` 은 git 브랜치가 아니라 EAS Update 채널 이름이다.
 
