@@ -1,46 +1,4 @@
 import { ensureProfileCompleted } from '@/lib/util/mypageUtils';
-export function createFetchActivitiesHandler({ clubId, fetchClubActivities, extractList, setActivities, setIsLoading, setError }) {
-    return async function () {
-        setError('');
-        if (!clubId) {
-            setActivities([]);
-            setIsLoading(false);
-            return;
-        }
-        try {
-            setIsLoading(true);
-            const response = await fetchClubActivities(clubId, { page: 1, limit: 50 });
-            const list = extractList(response);
-            setActivities(list);
-        } catch (error) {
-            console.error('클럽 활동 내역 조회 실패:', error);
-            setError(error?.message || '활동 내역을 불러오는데 실패했습니다.');
-            setActivities([]);
-        } finally {
-            setIsLoading(false);
-        }
-    };
-}
-export function createFetchClubApplicationHandler({ applicationId, fetchClubApplication, extractData, setApplication, setIsLoading, setError }) {
-    return async function () {
-        if (!applicationId) {
-            setIsLoading(false);
-            return;
-        }
-        try {
-            setIsLoading(true);
-            setError('');
-            const response = await fetchClubApplication(applicationId);
-            const data = extractData(response);
-            setApplication(data);
-        } catch (error) {
-            console.error('클럽 신청 조회 실패:', error);
-            setError(error?.message || '신청 정보를 불러오는데 실패했습니다.');
-        } finally {
-            setIsLoading(false);
-        }
-    };
-}
 export function createFetchClubDetailHandler({ clubId, fetchClubDetail, extractData, setClub, setIsLoading, setError }) {
     return async function () {
         setError('');
@@ -279,7 +237,6 @@ export function createCreateClubHandler({ router }) {
         router.push('/clubs/register');
     };
 }
-
 
 export function createPrevPageHandler({ setCurrentPage }) {
     return () => {

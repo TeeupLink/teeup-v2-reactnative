@@ -243,7 +243,7 @@ Apple 로그인이 서버에서 받아지려면 두 가지가 필요하다.
 - 지원(Support) URL
 - 연령 등급 설문
 - **심사용 데모 계정** — `docs/reviewer-access.md` 참고
-  - `reviewer@teeup.run` / `reviewer1234!`
+  - `reviewer@teeup.run` / `<리뷰어 비밀번호 — App Store Connect 심사 정보 참고>`
   - App Review Information의 Notes에 **"로그인 화면 로고를 7번 탭하면 리뷰어 로그인 화면으로 이동"** 을 반드시 기재할 것. 안 적으면 심사자가 진입 방법을 몰라 2.1로 리젝된다.
 - App Privacy 신고 — 앱이 실제로 수집하는 항목과 일치해야 함
 

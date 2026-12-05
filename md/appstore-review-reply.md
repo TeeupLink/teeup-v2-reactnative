@@ -60,7 +60,7 @@
 ### 녹화 흐름 (한 번에 이어서, 5~8분)
 
 1. **홈 화면에서 앱 아이콘 탭** → 앱 실행 (반드시 여기서 시작)
-2. 로그인 화면 → 로고 7번 탭 → 리뷰어 로그인 `reviewer@teeup.run / reviewer1234!`
+2. 로그인 화면 → 로고 7번 탭 → 리뷰어 로그인 `reviewer@teeup.run / <리뷰어 비밀번호 — App Store Connect 심사 정보 참고>`
    (또는 Apple로 로그인 → 가입 → 약관 동의 → 프로필 완성)
 3. 홈 둘러보기
 4. 클럽 탭 → 「티업 골프 동호회」 상세 → 공지 · 멤버 · 규정 둘러보기
@@ -142,7 +142,7 @@ outings, notices and score history):
   On the login screen, tap the app logo 7 times to open the
   "Reviewer Login" screen, then enter:
     Email:    reviewer@teeup.run
-    Password: reviewer1234!
+    Password: <리뷰어 비밀번호 — App Store Connect 심사 정보 참고>
 
   (This hidden entry exists only to give reviewers a password-based
   account, since regular users sign in with Apple or Google.)
@@ -259,7 +259,7 @@ Contact: pixencrew@gmail.com
 [LOGIN]
 Demo account (already a member of a sample club with outings and notices):
 On the login screen, tap the app logo 7 times to open "Reviewer Login",
-then use  reviewer@teeup.run / reviewer1234!
+then use  reviewer@teeup.run / <리뷰어 비밀번호 — App Store Connect 심사 정보 참고>
 Sign in with Apple / Google also work with any account.
 
 [KEY PATHS]

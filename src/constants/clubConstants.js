@@ -7,9 +7,11 @@ export const clubTabs = [
   { id: 'join-applications', label: '가입 신청 내역' },
 ];
 
+// 백엔드 ClubStatus 는 ACTIVE·INACTIVE 둘뿐이다. 예전의 SUSPENDED(정지)는
+// 백엔드에 없는 값이라 고르면 항상 빈 목록이었다.
 export const clubStatusFilterOptions = [
   { value: 'ACTIVE', label: '활성' },
-  { value: 'SUSPENDED', label: '정지' },
+  { value: 'INACTIVE', label: '비공개' },
 ];
 
 export const clubMyStatusOptions = [
@@ -20,7 +22,7 @@ export const clubMyStatusOptions = [
 
 export const clubStatusBadgeConfig = {
   ACTIVE: { text: '활성', bg: colors.success[50], fg: colors.success[700] },
-  SUSPENDED: { text: '정지', bg: colors.error[50], fg: colors.error[700] },
+  INACTIVE: { text: '비공개', bg: colors.neutral[100], fg: colors.neutral[700] },
 };
 
 export const clubMembershipStatusBadgeConfig = {

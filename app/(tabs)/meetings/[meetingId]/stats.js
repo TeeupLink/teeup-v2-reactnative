@@ -33,7 +33,6 @@ export default function MeetingStatsScreen() {
   const [meeting, setMeeting] = useState(null);
   const [participants, setParticipants] = useState([]);
   const [teams, setTeams] = useState([]);
-  const [scoreStats, setScoreStats] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -47,24 +46,22 @@ export default function MeetingStatsScreen() {
       setIsLoading(true);
       setError('');
 
-      const [meetingResponse, participantsResponse, teamsResponse, scoreStatsResponse] = await Promise.all([
+      // 점수 요약은 참가자 점수로 계산한다. 백엔드에 /rounds/{id}/score-stats 는 없다.
+      const [meetingResponse, participantsResponse, teamsResponse] = await Promise.all([
         roundsApi.getRound(resolvedId),
         roundsApi.getRoundParticipants(resolvedId),
         roundsApi.getRoundTeams(resolvedId),
-        roundsApi.getRoundScoreStats(resolvedId).catch(() => null),
       ]);
 
       setMeeting(extractData(meetingResponse));
       setParticipants(extractList(participantsResponse));
       setTeams(extractList(teamsResponse));
-      setScoreStats(scoreStatsResponse ? extractData(scoreStatsResponse) : null);
     } catch (fetchError) {
       console.error('모임 통계 조회 실패:', fetchError);
       setError(fetchError?.message || '모임 통계를 불러오지 못했습니다.');
       setMeeting(null);
       setParticipants([]);
       setTeams([]);
-      setScoreStats(null);
     } finally {
       setIsLoading(false);
     }
@@ -75,15 +72,6 @@ export default function MeetingStatsScreen() {
   }, [loadStats]);
 
   const scoreSummary = useMemo(() => {
-    if (scoreStats) {
-      return {
-        totalStrokes: scoreStats?.total_strokes ?? '-',
-        average: scoreStats?.average_score ?? '-',
-        best: scoreStats?.best_hole ?? '-',
-        worst: scoreStats?.worst_hole ?? '-',
-      };
-    }
-
     const scoreValues = participants
       .map((participant) =>
         Number(
@@ -109,7 +97,7 @@ export default function MeetingStatsScreen() {
       best: Math.min(...scoreValues),
       worst: Math.max(...scoreValues),
     };
-  }, [participants, scoreStats]);
+  }, [participants]);
 
   const statCards = useMemo(
     () => [
@@ -179,28 +167,6 @@ export default function MeetingStatsScreen() {
             </Card>
           ))}
         </View>
-
-        {scoreStats ? (
-          <Card style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>점수 통계</Text>
-            <View style={styles.metaRow}>
-              <Text style={styles.metaLabel}>총 스트로크</Text>
-              <Text style={styles.metaValue}>{scoreStats?.total_strokes ?? '-'}</Text>
-            </View>
-            <View style={styles.metaRow}>
-              <Text style={styles.metaLabel}>평균 스코어</Text>
-              <Text style={styles.metaValue}>{scoreStats?.average_score ?? '-'}</Text>
-            </View>
-            <View style={styles.metaRow}>
-              <Text style={styles.metaLabel}>최고 홀</Text>
-              <Text style={styles.metaValue}>{scoreStats?.best_hole ?? '-'}</Text>
-            </View>
-            <View style={styles.metaRow}>
-              <Text style={styles.metaLabel}>최악 홀</Text>
-              <Text style={styles.metaValue}>{scoreStats?.worst_hole ?? '-'}</Text>
-            </View>
-          </Card>
-        ) : null}
 
         <Card style={styles.sectionCard}>
           <Text style={styles.sectionTitle}>참가자 목록</Text>

@@ -7,7 +7,6 @@ import {
 } from '../../constants/clubConstants';
 import { colors } from '../../styles/colors';
 
-
 import { extractList } from './responseUtils';
 
 export function getClubStatusBadgeConfig(status, clubDeletedAt) {
@@ -81,28 +80,6 @@ export function getClubPageNumbers({ currentPage, totalPages }) {
 };
 
 export function getClubCardVariant(activeTab) { return activeTab || 'my'; }
-export function normalizeClubActivities(activities) {
-  return activities.map((item, index) => {
-    const activityKey = item?.id || item?.activity_id || item?.title || `activity-${index}`;
-    const title = item?.title || '활동';
-    const detail = item?.description || item?.detail || '-';
-    let activityDate = '-';
-
-    if (item?.date) {
-      activityDate = String(item.date).slice(0, 10);
-    } else if (item?.created_at) {
-      activityDate = item.created_at.slice(0, 10);
-    }
-
-    return {
-      id: activityKey,
-      title,
-      detail,
-      date: activityDate,
-    };
-  });
-}
-
 export function buildClubDetailDisplay(club) {
   const clubStatus = club?.status || club?.membership_status;
   const clubStatusLabel = clubDetailStatusLabel[clubStatus] || clubStatus || '-';

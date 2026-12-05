@@ -8,6 +8,7 @@
 ## 1) 리뷰어 계정 생성 (MySQL)
 
 > 비밀번호는 백엔드 로직과 동일하게 `SHA-256 hex`로 저장합니다. MySQL에서는 `SHA2(..., 256)`를 사용합니다.
+> 실제 비밀번호는 저장소에 적지 않는다. Play Console·App Store Connect 의 심사 계정 칸에만 넣는다.
 
 ```sql
 INSERT INTO users (
@@ -28,7 +29,7 @@ INSERT INTO users (
   'reviewer@teeup.run',
   'reviewer1',
   NULL,
-  SHA2('reviewer1234!', 256),
+  SHA2('<리뷰어 비밀번호>', 256),
   'LOCAL',
   'ACTIVE',
   0,
@@ -61,6 +62,9 @@ WHERE email='reviewer@teeup.run';
 
 - 경로: `/reviewer-login`
 - 진입 방법: 로그인 화면(`/login`)에서 **로고를 7번 탭**하면 이동합니다.
+- **앱(iOS·Android)에서만** 열린다. 2026-12-05 웹앱을 닫은 뒤로 웹(www.teeup.kr)의
+  `/login`, `/reviewer-login` 은 앱 소개 랜딩으로 이동한다
+  (`src/lib/navigation/webPublicRoutes.js`). 심사자에게 웹 주소를 안내하지 않는다.
 
 ## 3) 로그인 후 검증 포인트
 
