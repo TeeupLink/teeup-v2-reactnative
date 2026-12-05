@@ -12,6 +12,7 @@ import { useEffect, useRef } from 'react';
 import { BackHandler, Platform, StyleSheet, ToastAndroid, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import StoreLanding from '@/components/landing/StoreLanding';
 import BottomNavigationBar from '@/components/layout/BottomNavigationBar';
 import ForceUpdateGate from '@/components/layout/ForceUpdateGate';
 import FullMenu from '@/components/layout/FullMenu';
@@ -22,6 +23,7 @@ import { BlockProvider } from '@/context/BlockContext';
 import { authApi } from '@/lib/api/api';
 import { ResponsiveMetricsProvider, useHydrationSafeInsets, useResponsiveMetrics } from '@/lib/layout/responsiveMetrics';
 import { backOrHome, getHistorySnapshot, markHistoryTraversal, navigateWithCap, syncRouteHistory } from '@/lib/navigation/cappedHistory';
+import { isWebPublicPath } from '@/lib/navigation/webPublicRoutes';
 import { colors } from '@/styles/colors';
 
 /** Google Tag Manager 컨테이너 ID (웹 전용) */
@@ -91,6 +93,15 @@ function buildRouteWithSearch(pathname, params) {
 
   const query = searchParams.toString();
   return query ? `${pathname}?${query}` : pathname;
+}
+
+/** 웹에서 닫힌 주소: 랜딩을 그리고 주소창만 `/` 로 바꾼다. */
+function ClosedWebPath() {
+  const router = useRouter();
+  useEffect(() => {
+    router.replace('/');
+  }, [router]);
+  return <StoreLanding />;
 }
 
 function AppShell() {
@@ -235,6 +246,19 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     document.body.insertBefore(noscript, document.body.firstChild);
   }, [isRootEntry]);
 
+  // 웹앱은 닫았다. 웹에서는 공개 페이지(약관·공지·FAQ·계정 삭제 안내)와 `/` 랜딩만
+  // 열고, 나머지 주소에서는 랜딩을 그리고 주소를 `/` 로 바꾼다. 앱 메뉴(하단 탭·전체
+  // 메뉴·사용설명서 배너)도 닫힌 화면으로 이어지므로 웹에서는 그리지 않는다.
+  // 네이티브 앱은 그대로다. (src/lib/navigation/webPublicRoutes.js)
+  //
+  // <Redirect> 로 빈 화면을 그리면 안 된다. /clubs/3 같은 동적 주소는 미리 만든 HTML 이
+  // 없어 서버가 index.html(랜딩)을 주므로, 클라이언트도 랜딩을 그려야 하이드레이션이
+  // 어긋나지 않는다(#418).
+  if (Platform.OS === 'web' && !isWebPublicPath(pathname)) {
+    return <ClosedWebPath />;
+  }
+  const showAppChrome = Platform.OS !== 'web' && !isRootEntry;
+
   return (
     <View
       style={[
@@ -249,14 +273,14 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
           },
       ]}
     >
-      <View style={[styles.shell, { paddingBottom: isRootEntry ? 0 : guideBannerOffset(insets) }]}>
+      <View style={[styles.shell, { paddingBottom: showAppChrome ? guideBannerOffset(insets) : 0 }]}>
         <View style={styles.main}>
           <Slot />
         </View>
       </View>
-      {!isRootEntry ? <GuideBanner /> : null}
-      {!isRootEntry ? <BottomNavigationBar /> : null}
-      {!isRootEntry ? <FullMenu /> : null}
+      {showAppChrome ? <GuideBanner /> : null}
+      {showAppChrome ? <BottomNavigationBar /> : null}
+      {showAppChrome ? <FullMenu /> : null}
       {/* 강제 업데이트 차단. 다른 요소와 달리 isRootEntry 와 무관하게 항상
           올린다 - 첫 화면에서도 막혀야 하고, 로그인 전에도 막혀야 한다. */}
       <ForceUpdateGate />

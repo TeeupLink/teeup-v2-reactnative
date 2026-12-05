@@ -87,6 +87,7 @@ describe('SSR 에 들어가는 아이콘은 하이드레이션 가드를 거친�
     ['src/components/ui/ScreenHeader.js', 'hydrated', 'useIsHydrated'],
     ['src/components/layout/GuideBanner.js', 'hydrated', 'useIsHydrated'],
     ['src/components/layout/BottomNavigationBar.js', 'mounted', 'useState'],
+    ['src/components/landing/StoreLanding.js', 'hydrated', 'useIsHydrated'],
   ])('%s 의 FontAwesome5 는 모두 가드 안에 있다', (file, guard, source) => {
     const src = read(file);
     expect(src).toContain(source);
