@@ -347,6 +347,15 @@ async function startTeamFormation(meetingId) {
   return apiClient.post(`/meetings/${meetingId}/start-team-formation`);
 }
 
+// 팀 편성 히스토리 (개설자·리더·매니저만). 서버에 모임별로 최근 20건이 남는다.
+async function fetchFormationHistory(meetingId) {
+  return apiClient.get(`/meetings/${meetingId}/formation-history`);
+}
+
+async function createFormationHistory(meetingId, { title, teams }) {
+  return apiClient.post(`/meetings/${meetingId}/formation-history`, { title, teams });
+}
+
 async function confirmTeamFormation(meetingId) {
   return apiClient.post(`/meetings/${meetingId}/teams/confirm`);
 }
@@ -1139,6 +1148,8 @@ async function fetchMyParticipatingMeetings(params) {
 
 export const meetingsApi = {
   fetchMyClubs,
+  fetchFormationHistory,
+  createFormationHistory,
   fetchRounds,
   fetchSocials,
   fetchRound,
