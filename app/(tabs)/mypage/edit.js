@@ -1,7 +1,7 @@
-
 import { FontAwesome5 } from '@expo/vector-icons';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLocalSearchParams, usePathname, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -9,35 +9,36 @@ import {
   TextInput,
   View
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
+import AppToast from '@/components/ui/AppToast';
+import Card from '@/components/ui/Card';
 import { mypageApi } from '@/lib/api/api';
 import {
   createBirthPickerChangeHandler,
-  createBirthPickerOpenHandler,
   createCheckNicknameDuplicateHandler,
   createCompositionEndHandler,
   createCompositionStartHandler,
   createConditionalFieldChangeHandler,
-  createFieldChangeHandler,
   createInputChangeHandler,
-  createPasswordModalCloseHandler,
-  createPasswordModalOpenHandler,
   createSaveProfileHandler,
-  createShowToastHandler,
   createValidateProfileFormHandler,
+  openWebDateInput,
 } from '@/lib/handler/mypage';
+import { navigateWithCap } from '@/lib/navigation/cappedHistory';
 import {
-  buildProfileFormData,
   calcHandicapFromAvg,
+  formatDateYYYYMMDD,
+  getAverageScoreInitError,
   getBirthDateValue,
-  isNicknameSame as isNicknameSameValue,
-  isSocialLoginUser,
+  getMaxBirthDate,
+  getMinBirthDate,
+  isNicknameSame as isNicknameSameValue
 } from '@/lib/util/mypageUtils';
 import { extractData } from '@/lib/util/responseUtils';
 import { colors } from '@/styles/colors';
 import { base, tokens } from '@/styles/style';
 
-import ChangePasswordModal from './change-password-modal';
 
 
 
@@ -45,11 +46,22 @@ import ChangePasswordModal from './change-password-modal';
 /* ===========================
    Component
 =========================== */
-export default function UserProfileEditForm() {
+export default function UserProfileEditForm({ onMoveToWithdraw }) {
+  const { profile_required: profileRequiredParam } = useLocalSearchParams();
+  const pathname = usePathname();
+  const router = useRouter();
+  const safeAreaEdges = pathname === '/mypage/edit' && Platform.OS !== 'web' ? ['top'] : [];
   const [isNameComposing, setIsNameComposing] = useState(false);
   const [showBirthPicker, setShowBirthPicker] = useState(false);
-  const maxBirthDate = useMemo(() => new Date(), []);
+  // iOS 스피너가 굴러가는 동안의 임시 값. 확정은 '확인' 버튼에서만 한다.
+  const [birthDraft, setBirthDraft] = useState(null);
+  // 서버와 같은 범위를 선택기에 건다 (만 14세 이상 · 1900년 이후).
+  // 예전에는 maximumDate 가 '오늘' 이어서, 생년월일 선택기가 오늘에서
+  // 시작하고 만 14세 미만도 고를 수 있었다 (저장 때 서버가 400).
+  const maxBirthDate = useMemo(() => getMaxBirthDate(), []);
+  const minBirthDate = useMemo(() => getMinBirthDate(), []);
   const [profile, setProfile] = useState({
+    id: null,
     email: '',
     nickname: '',
     realname: '',
@@ -57,7 +69,9 @@ export default function UserProfileEditForm() {
     birthdate: '',
     gender: '',
     average_score: null,
+    average_score_init: null,
     handicap: null,
+    handicap_init: null,
   });
   const [formData, setFormData] = useState({
     nickname: '',
@@ -65,23 +79,53 @@ export default function UserProfileEditForm() {
     phone_number: '',
     birthdate: '',
     gender: '',
-    average_score: '',
-    calculatedHandicap: null,
+    average_score_init: '',
+    handicap_init: '',
+    calculatedHandicap: null, // 프론트 계산용
   });
+
   const [errors, setErrors] = useState({});
   const [, setLoading] = useState(true);
-  const [handicapInfo, setHandicapInfo] = useState(null);
-  const [handicapLoading, setHandicapLoading] = useState(false);
+  const [, setHandicapInfo] = useState(null);
+  const [, setHandicapLoading] = useState(false);
   const [isCheckingNickname, setIsCheckingNickname] = useState(false);
   const [nicknameChecked, setNicknameChecked] = useState(false);
   const [nicknameMessage, setNicknameMessage] = useState('');
-  const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [updateProfilePending, setUpdateProfilePending] = useState(false);
   const [toast, setToast] = useState({ open: false, tone: 'success', message: '' });
+  const initialFormRef = useRef(null);
 
-  const isSocialLogin = useMemo(() => {
-    return isSocialLoginUser(profile);
-  }, [profile]);
+  const hasFinalAverageScore = useMemo(() => { return profile?.average_score != null; }, [profile]);
+  const initialAverageScoreInit = useMemo(() => {
+    if (hasFinalAverageScore) return '';
+    if (profile?.average_score_init == null) return '';
+    return String(profile.average_score_init);
+  }, [hasFinalAverageScore, profile?.average_score_init]);
+  const isAverageScoreInitChanged = useMemo(() => {
+    return String(formData.average_score_init ?? '') !== initialAverageScoreInit;
+  }, [formData.average_score_init, initialAverageScoreInit]);
+  const averageScoreInitValidationError = useMemo(() => {
+    if (hasFinalAverageScore || !isAverageScoreInitChanged) return '';
+    return getAverageScoreInitError(formData.average_score_init);
+  }, [formData.average_score_init, hasFinalAverageScore, isAverageScoreInitChanged]);
+  const averageScoreInitErrorMessage = errors.average_score_init || averageScoreInitValidationError;
+
+  const hasFormChanges = useMemo(() => {
+    const initial = initialFormRef.current;
+    if (!initial) return false;
+    return (
+      String(formData.nickname ?? '') !== String(initial.nickname ?? '') ||
+      String(formData.realname ?? '') !== String(initial.realname ?? '') ||
+      String(formData.phone_number ?? '') !== String(initial.phone_number ?? '') ||
+      String(formData.birthdate ?? '') !== String(initial.birthdate ?? '') ||
+      String(formData.gender ?? '') !== String(initial.gender ?? '') ||
+      String(formData.average_score_init ?? '') !== String(initial.average_score_init ?? '') ||
+      String(formData.handicap_init ?? '') !== String(initial.handicap_init ?? '')
+    );
+  }, [formData.nickname, formData.realname, formData.phone_number, formData.birthdate, formData.gender, formData.average_score_init, formData.handicap_init]);
+
+  const isSaveDisabled = !hasFormChanges || updateProfilePending || (!hasFinalAverageScore && Boolean(averageScoreInitErrorMessage));
+
 
   const birthDateValue = useMemo(() => {
     return getBirthDateValue(formData.birthdate, maxBirthDate);
@@ -90,6 +134,17 @@ export default function UserProfileEditForm() {
   const isNicknameSame = useMemo(() => {
     return isNicknameSameValue(profile?.nickname, formData.nickname);
   }, [formData.nickname, profile?.nickname]);
+  const isProfileRequiredFlow = profileRequiredParam === '1';
+
+  const selectedGender = profile.gender ?? formData.gender;
+
+  const handleMoveToWithdraw = useCallback(() => {
+    if (typeof onMoveToWithdraw === 'function') {
+      onMoveToWithdraw();
+      return;
+    }
+    navigateWithCap(router, '/mypage/withdraw');
+  }, [onMoveToWithdraw, router]);
 
   useEffect(() => {
     if (isNicknameSame) {
@@ -98,48 +153,13 @@ export default function UserProfileEditForm() {
     }
   }, [isNicknameSame]);
 
-  const showToast = useMemo(() => createShowToastHandler(setToast), []);
-
-  useEffect(() => {
-    if (!toast.open) return;
-    const timer = setTimeout(() => {
-      setToast((prev) => ({ ...prev, open: false }));
-    }, 2200);
-    return () => clearTimeout(timer);
-  }, [toast.open]);
-
-  const openPasswordModal = useMemo(
-    () => createPasswordModalOpenHandler(setShowPasswordModal),
-    [setShowPasswordModal],
-  );
-
-  const closePasswordModal = useMemo(
-    () => createPasswordModalCloseHandler(setShowPasswordModal),
-    [setShowPasswordModal],
-  );
-
-  const openBirthPicker = useMemo(
-    () => createBirthPickerOpenHandler(setShowBirthPicker),
-    [setShowBirthPicker],
-  );
-
-  const handleBirthPickerChange = useMemo(
-    () => createBirthPickerChangeHandler({ setShowBirthPicker, handleInputChange }),
-    [handleInputChange, setShowBirthPicker],
-  );
+  const showToast = useCallback((tone, message) => {
+    setToast({ open: true, tone, message });
+  }, []);
 
   const handleCompositionStart = useMemo(
     () => createCompositionStartHandler(setIsNameComposing),
     [setIsNameComposing],
-  );
-
-  const handleCompositionEnd = useMemo(
-    () => createCompositionEndHandler({
-      setIsNameComposing,
-      handleInputChange,
-      fallbackValue: formData.realname,
-    }),
-    [formData.realname, handleInputChange, setIsNameComposing],
   );
 
   const handleInputChange = useMemo(
@@ -153,10 +173,77 @@ export default function UserProfileEditForm() {
     [setFormData, setErrors, setNicknameChecked, setNicknameMessage],
   );
 
-  const handleNicknameChange = useMemo(
-    () => createFieldChangeHandler(handleInputChange, 'nickname'),
-    [handleInputChange],
+  const openBirthPicker = useMemo(() => {
+    if (Platform.OS === 'web') {
+      return (e) => {
+        // 이벤트 전파 방지
+        if (e) {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+        }
+
+        const currentValue = formData.birthdate || '';
+        const target = e?.nativeEvent?.target;
+        const anchorRect = target && typeof target.getBoundingClientRect === 'function' ? target.getBoundingClientRect() : null;
+        const didOpen = openWebDateInput({
+          value: currentValue,
+          anchorRect,
+          // 서버와 같은 범위. 안 주면 미래 날짜도 고를 수 있고 저장에서 400 이 난다.
+          min: formatDateYYYYMMDD(minBirthDate),
+          max: formatDateYYYYMMDD(maxBirthDate),
+          onChange: (nextValue) => {
+            if (nextValue) {
+              handleInputChange('birthdate', nextValue);
+            }
+          },
+        });
+        if (!didOpen) {
+          // 예전에는 console.warn 만 남겼다. 사용자에게는 아무 일도 안 일어난
+          // 것과 같아서 "생년월일 선택이 안 된다" 로 보고됐다.
+          setErrors((prev) => ({
+            ...prev,
+            birthdate: '이 브라우저에서 날짜 선택기를 열 수 없습니다. 브라우저를 업데이트하거나 다른 브라우저로 시도해주세요.',
+          }));
+        }
+      };
+    }
+    return () => {
+      // 열 때 지금 값에서 시작한다. 값이 없으면 고를 수 있는 가장 늦은 날
+      // (= 오늘로부터 만 14년 전)부터 굴린다.
+      setBirthDraft(getBirthDateValue(formData.birthdate, maxBirthDate));
+      setShowBirthPicker(true);
+    };
+  }, [setShowBirthPicker, formData.birthdate, handleInputChange, maxBirthDate, minBirthDate, setErrors]);
+
+  const handleBirthPickerChange = useMemo(
+    () => createBirthPickerChangeHandler({ setShowBirthPicker, handleInputChange, setBirthDraft }),
+    [handleInputChange, setShowBirthPicker],
   );
+
+  const confirmBirthPicker = useCallback(() => {
+    if (birthDraft) {
+      handleInputChange('birthdate', formatDateYYYYMMDD(birthDraft));
+    }
+    setShowBirthPicker(false);
+  }, [birthDraft, handleInputChange]);
+
+  const cancelBirthPicker = useCallback(() => {
+    setBirthDraft(null);
+    setShowBirthPicker(false);
+  }, []);
+
+  const handleCompositionEnd = useMemo(
+    () => createCompositionEndHandler({
+      setIsNameComposing,
+      handleInputChange,
+      fallbackValue: formData.realname,
+    }),
+    [formData.realname, handleInputChange, setIsNameComposing],
+  );
+
+  const handleNicknameChange = useCallback((value) => {
+    handleInputChange('nickname', value);
+  }, [handleInputChange]);
 
   const handleRealnameChange = useMemo(
     () => createConditionalFieldChangeHandler({
@@ -167,15 +254,30 @@ export default function UserProfileEditForm() {
     [handleInputChange, isNameComposing],
   );
 
-  const handlePhoneChange = useMemo(
-    () => createFieldChangeHandler(handleInputChange, 'phone_number'),
-    [handleInputChange],
-  );
+  const handlePhoneChange = useCallback((value) => {
+    handleInputChange('phone_number', value);
+  }, [handleInputChange]);
 
-  const handleAverageScoreChange = useMemo(
-    () => createFieldChangeHandler(handleInputChange, 'average_score'),
-    [handleInputChange],
-  );
+  const handleAverageScoreInitChange = useCallback((value) => {
+    if (!/^\d*$/.test(value)) {
+      setErrors((prev) => ({
+        ...prev,
+        average_score_init: '초기 평균 타수는 숫자만 입력 가능합니다.',
+      }));
+      return;
+    }
+
+    setFormData((prev) => ({
+      ...prev,
+      average_score_init: value,
+      calculatedHandicap: calcHandicapFromAvg(value),
+    }));
+    const shouldValidate = value !== initialAverageScoreInit;
+    setErrors((prev) => ({
+      ...prev,
+      average_score_init: shouldValidate ? getAverageScoreInitError(value) : '',
+    }));
+  }, [initialAverageScoreInit, setErrors, setFormData]);
 
   const checkNicknameDuplicate = useMemo(
     () => createCheckNicknameDuplicateHandler({
@@ -200,12 +302,13 @@ export default function UserProfileEditForm() {
   const validateForm = useMemo(
     () => createValidateProfileFormHandler({
       formData,
-      isSocialLogin,
       isNicknameSame,
       nicknameChecked,
+      hasFinalAverageScore,
+      shouldValidateAverageScoreInit: isAverageScoreInitChanged,
       setErrors,
     }),
-    [formData, isSocialLogin, isNicknameSame, nicknameChecked, setErrors],
+    [formData, isNicknameSame, nicknameChecked, hasFinalAverageScore, isAverageScoreInitChanged, setErrors],
   );
 
   const fetchProfile = useCallback(async () => {
@@ -214,7 +317,21 @@ export default function UserProfileEditForm() {
       const response = await mypageApi.fetchMyProfile();
       const user = extractData(response);
       setProfile(user || {});
-      setFormData((prev) => buildProfileFormData(user, prev));
+      const nextForm = {
+        nickname: user?.nickname ?? '',
+        realname: user?.realname ?? '',
+        phone_number: user?.phone_number ?? '',
+        birthdate: user?.birthdate ? formatDateYYYYMMDD(user.birthdate) : '',
+        gender: user?.gender ?? '',
+        average_score_init: user?.average_score == null ? String(user?.average_score_init ?? '') : '',
+        handicap_init: user?.handicap == null ? String(user?.handicap_init ?? '') : '',
+      };
+      initialFormRef.current = { ...nextForm };
+      setFormData(prev => ({
+        ...prev,
+        ...nextForm,
+        calculatedHandicap: null,
+      }));
       setNicknameChecked(Boolean(user?.nickname));
       setNicknameMessage('');
       if (user?.id) {
@@ -247,7 +364,6 @@ export default function UserProfileEditForm() {
     () => createSaveProfileHandler({
       formData,
       profile,
-      isSocialLogin,
       validateForm,
       updateMyProfile: mypageApi.updateMyProfile,
       showToast,
@@ -258,7 +374,6 @@ export default function UserProfileEditForm() {
     [
       fetchProfile,
       formData,
-      isSocialLogin,
       profile,
       setNicknameChecked,
       setUpdateProfilePending,
@@ -268,20 +383,20 @@ export default function UserProfileEditForm() {
   );
 
   return (
-    <View style={styles.root}>
-      <ScrollView
-        contentContainerStyle={styles.container}
-        keyboardShouldPersistTaps="handled"
-      >
-        {/* 카드 */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>회원정보 수정</Text>
+    <SafeAreaView style={styles.safeArea} edges={safeAreaEdges}>
+      <View style={styles.root}>
+        <ScrollView
+          contentContainerStyle={styles.container}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* 카드 */}
+          <Card>
+            <Text style={styles.cardTitle}>회원정보 수정</Text>
 
           <View style={styles.stackLg}>
             {/* 이메일 */}
             <View>
               <Text style={styles.label}>
-                <FontAwesome5 name="envelope" size={14} style={styles.labelIcon} />
                 아이디(이메일)
               </Text>
 
@@ -299,7 +414,6 @@ export default function UserProfileEditForm() {
             {/* 닉네임 */}
             <View>
               <Text style={styles.label}>
-                <FontAwesome5 name="user" size={14} style={styles.labelIcon} />
                 닉네임 <Text style={styles.required}>*</Text>
               </Text>
 
@@ -345,6 +459,10 @@ export default function UserProfileEditForm() {
                 </Pressable>
               </View>
 
+              <Text style={styles.helperText}>
+                닉네임은 영문, 한글, 숫자만 입력 가능합니다.(공백 불가)
+              </Text>
+
               {!!errors.nickname && (
                 <Text style={styles.errorText}>
                   {errors.nickname}
@@ -357,32 +475,9 @@ export default function UserProfileEditForm() {
               )}
             </View>
 
-            {/* 비밀번호 변경 */}
-            {!isSocialLogin && (
-              <View>
-                <Text style={styles.label}>
-                  <FontAwesome5 name="lock" size={14} style={styles.labelIcon} />
-                  비밀번호
-                </Text>
-
-                <Pressable
-                  onPress={openPasswordModal}
-                  style={({ pressed }) => [
-                    styles.grayBtn,
-                    pressed && styles.btnPressed,
-                  ]}
-                >
-                  <Text style={styles.grayBtnText}>
-                    비밀번호 변경
-                  </Text>
-                </Pressable>
-              </View>
-            )}
-
             {/* 실명 */}
             <View>
               <Text style={styles.label}>
-                <FontAwesome5 name="user" size={14} style={styles.labelIcon} />
                 실명 <Text style={styles.required}>*</Text>
               </Text>
 
@@ -411,7 +506,6 @@ export default function UserProfileEditForm() {
             {/* 전화번호 */}
             <View>
               <Text style={styles.label}>
-                <FontAwesome5 name="phone" size={14} style={styles.labelIcon} />
                 전화번호 <Text style={styles.required}>*</Text>
               </Text>
 
@@ -442,41 +536,92 @@ export default function UserProfileEditForm() {
             {/* 생년월일 */}
             <View>
               <Text style={styles.label}>
-                <FontAwesome5
-                  name="calendar-alt"
-                  size={14}
-                  style={styles.labelIcon}
-                />
-                생년월일 <Text style={styles.required}>*</Text>
+                생년월일 <Text style={styles.optional}>(선택)</Text>
               </Text>
 
-              <Pressable
-                onPress={openBirthPicker}
-                style={({ pressed }) => [
-                  styles.inputLike,
-                  errors.birthdate
-                    ? styles.inputError
-                    : styles.inputNormal,
-                  pressed && styles.inputPressed,
-                ]}
-              >
-                <Text style={styles.inputLikeText}>
-                  {formData.birthdate || '날짜를 선택하세요'}
-                </Text>
-              </Pressable>
+              {Platform.OS === 'web' ? (
+                <Pressable
+                  onPress={openBirthPicker}
+                  style={({ pressed }) => [
+                    styles.input,
+                    styles.dateInputRow,
+                    errors.birthdate
+                      ? styles.inputError
+                      : styles.inputNormal,
+                    pressed && styles.inputPressed,
+                  ]}
+                >
+                  <Text style={styles.inputLikeText} numberOfLines={1}>
+                    {formData.birthdate || '날짜를 선택하세요'}
+                  </Text>
+                  <FontAwesome5 name="calendar-alt" size={16} color={colors.neutral[500]} style={styles.dateInputIcon} />
+                </Pressable>
+              ) : (
+                <>
+                  <Pressable
+                    onPress={openBirthPicker}
+                    style={({ pressed }) => [
+                      styles.inputLike,
+                      styles.dateInputRow,
+                      errors.birthdate
+                        ? styles.inputError
+                        : styles.inputNormal,
+                      pressed && styles.inputPressed,
+                    ]}
+                  >
+                    <Text style={styles.inputLikeText} numberOfLines={1}>
+                      {formData.birthdate || '날짜를 선택하세요'}
+                    </Text>
+                    <FontAwesome5 name="calendar-alt" size={16} color={colors.neutral[500]} style={styles.dateInputIcon} />
+                  </Pressable>
 
-              {showBirthPicker && (
-                <DateTimePicker
-                  value={birthDateValue}
-                  mode="date"
-                  maximumDate={maxBirthDate}
-                  display={
-                    Platform.OS === 'ios'
-                      ? 'spinner'
-                      : 'default'
-                  }
-                  onChange={handleBirthPickerChange}
-                />
+                  {showBirthPicker && (Platform.OS === 'ios' ? (
+                    // iOS 스피너는 인라인으로 뜨고 스스로 닫히지 않는다.
+                    // 확인/취소가 없으면 한 번 열면 빠져나올 수 없다.
+                    <View style={styles.birthPickerIos}>
+                      <DateTimePicker
+                        value={birthDraft || birthDateValue}
+                        mode="date"
+                        minimumDate={minBirthDate}
+                        maximumDate={maxBirthDate}
+                        display="spinner"
+                        onChange={handleBirthPickerChange}
+                      />
+                      <View style={styles.birthPickerActions}>
+                        <Pressable
+                          onPress={cancelBirthPicker}
+                          accessibilityRole="button"
+                          style={({ pressed }) => [
+                            styles.birthPickerButton,
+                            pressed && styles.inputPressed,
+                          ]}
+                        >
+                          <Text style={styles.birthPickerCancelText}>취소</Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={confirmBirthPicker}
+                          accessibilityRole="button"
+                          style={({ pressed }) => [
+                            styles.birthPickerButton,
+                            styles.birthPickerConfirm,
+                            pressed && styles.inputPressed,
+                          ]}
+                        >
+                          <Text style={styles.birthPickerConfirmText}>확인</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  ) : (
+                    <DateTimePicker
+                      value={birthDateValue}
+                      mode="date"
+                      minimumDate={minBirthDate}
+                      maximumDate={maxBirthDate}
+                      display="default"
+                      onChange={handleBirthPickerChange}
+                    />
+                  ))}
+                </>
               )}
 
               {!!errors.birthdate && (
@@ -485,209 +630,157 @@ export default function UserProfileEditForm() {
                 </Text>
               )}
             </View>
-
-            {/* 성별 */}
             <View>
-              <Text style={styles.label}>
-                <FontAwesome5
-                  name="venus-mars"
-                  size={14}
-                  style={styles.labelIcon}
-                />
-                성별 <Text style={styles.required}>*</Text>
-              </Text>
+              <View style={styles.genderSelectRow}>
+                {/* 남성 */}
+                <Pressable
+                  disabled={!!profile.gender}
+                  onPress={() => setFormData({ ...formData, gender: 'MALE' })}
+                  style={({ pressed }) => [
+                    styles.genderBtnBase,
+                    selectedGender === 'MALE'
+                      ? styles.genderBtnSelected
+                      : styles.genderBtnOutline,
+                    pressed && !profile.gender && styles.btnPressed,
+                    profile.gender && styles.btnDisabled,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.genderBtnTextBase,
+                      selectedGender === 'MALE'
+                        ? styles.genderBtnTextSelected
+                        : styles.genderBtnTextOutline,
+                    ]}
+                  >
+                    남성
+                  </Text>
+                </Pressable>
 
-              <View style={styles.readonlyBox}>
-                <Text style={styles.readonlyText}>
-                  {formData.gender === 'MALE'
-                    ? '남성'
-                    : formData.gender === 'FEMALE'
-                      ? '여성'
-                      : '-'}
-                </Text>
+                {/* 여성 */}
+                <Pressable
+                  disabled={!!profile.gender}
+                  onPress={() => setFormData({ ...formData, gender: 'FEMALE' })}
+                  style={({ pressed }) => [
+                    styles.genderBtnBase,
+                    selectedGender === 'FEMALE'
+                      ? styles.genderBtnSelected
+                      : styles.genderBtnOutline,
+                    pressed && !profile.gender && styles.btnPressed,
+                    profile.gender && styles.btnDisabled,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.genderBtnTextBase,
+                      selectedGender === 'FEMALE'
+                        ? styles.genderBtnTextSelected
+                        : styles.genderBtnTextOutline,
+                    ]}
+                  >
+                    여성
+                  </Text>
+                </Pressable>
               </View>
 
-              <Text style={styles.helperText}>
-                성별은 수정할 수 없습니다.
-              </Text>
+              {profile.gender && (
+                <Text style={styles.helperText}>
+                  성별은 수정할 수 없습니다.
+                </Text>
+              )}
+
             </View>
+            {hasFinalAverageScore ? (
+              <View>
+                <Text style={styles.label}>
+                  평균 타수
+                </Text>
 
-            {/* 평균타수 / 핸디캡 */}
-            {isSocialLogin ? (
-              <>
-                <View>
-                  <Text style={styles.label}>
-                    <FontAwesome5
-                      name="chart-line"
-                      size={14}
-                      style={styles.labelIcon}
-                    />
-                    평균 타수 <Text style={styles.required}>*</Text>
-                  </Text>
-
-                  <TextInput
-                    value={formData.average_score || ''}
-                    onChangeText={handleAverageScoreChange}
-                    placeholder="평균 타수를 입력하세요 (55-144)"
-                    placeholderTextColor={colors.gray[400]}
-                    style={[
-                      styles.input,
-                      errors.average_score
-                        ? styles.inputError
-                        : styles.inputNormal,
-                    ]}
-                    keyboardType="numeric"
-                    inputMode="numeric"
-                  />
-
-                  {!!formData.calculatedHandicap && (
-                    <View style={styles.infoBox}>
-                      <Text style={styles.infoTitle}>
-                        계산된 핸디캡: {formData.calculatedHandicap}
-                      </Text>
-                      <Text style={styles.infoSub}>
-                        평균 타수 {formData.average_score}타 → 핸디캡{' '}
-                        {formData.calculatedHandicap}
-                      </Text>
-                    </View>
-                  )}
-
-                  {!!errors.average_score && (
-                    <Text style={styles.errorText}>
-                      {errors.average_score}
-                    </Text>
-                  )}
-                </View>
-
-                <View>
-                  <Text style={styles.label}>
-                    <FontAwesome5
-                      name="golf-ball"
-                      size={14}
-                      style={styles.labelIcon}
-                    />
-                    핸디캡
-                  </Text>
-
-                  <View style={styles.readonlyBox}>
-                    <Text style={styles.readonlyText}>
-                      {formData.calculatedHandicap
-                        ? Math.round(
-                          Number(formData.calculatedHandicap)
-                        )
-                        : calcHandicapFromAvg(
-                          formData.average_score
-                        ) ?? '-'}
-                    </Text>
-                  </View>
-
-                  <Text style={styles.helperText}>
-                    평균 타수로부터 자동 계산됩니다.
+                <View style={styles.readonlyBox}>
+                  <Text style={styles.readonlyText}>
+                    {profile.average_score}타
                   </Text>
                 </View>
-              </>
+
+                <Text style={styles.helperText}>
+                  경기 기록을 기반으로 계산된 평균 타수입니다.
+                </Text>
+              </View>
             ) : (
-              <>
-                {/* 일반 사용자 */}
-                <View>
-                  <Text style={styles.label}>
-                    <FontAwesome5
-                      name="chart-line"
-                      size={14}
-                      style={styles.labelIcon}
-                    />
-                    평균 타수
-                  </Text>
+              <View>
+                <Text style={styles.label}>
+                  초기 평균 타수 <Text style={styles.required}>*</Text>
+                </Text>
 
-                  <View style={styles.readonlyBox}>
-                    <Text style={styles.readonlyText}>
-                      {profile.average_score ?? '-'}
+                <TextInput
+                  value={formData.average_score_init}
+                  onChangeText={handleAverageScoreInitChange}
+                  placeholder="초기 평균 타수를 입력하세요 (55-144)"
+                  placeholderTextColor={colors.gray[400]}
+                  style={[
+                    styles.input,
+                    averageScoreInitErrorMessage
+                      ? styles.inputError
+                      : styles.inputNormal,
+                  ]}
+                  keyboardType="numeric"
+                  inputMode="numeric"
+                />
+
+                {!!formData.calculatedHandicap && (
+                  <View style={styles.infoBox}>
+                    <Text style={styles.infoTitle}>
+                      예상 핸디캡: {formData.calculatedHandicap}
+                    </Text>
+                    <Text style={styles.infoSub}>
+                      평균 타수 {formData.average_score_init}타 → 핸디캡{' '}
+                      {formData.calculatedHandicap}
                     </Text>
                   </View>
+                )}
 
-                  <Text style={styles.helperText}>
-                    일반 사용자는 평균 타수를 수정할 수 없습니다.
+                {!!averageScoreInitErrorMessage && (
+                  <Text style={styles.errorText}>
+                    {averageScoreInitErrorMessage}
                   </Text>
-                </View>
-
-                <View>
-                  <Text style={styles.label}>
-                    <FontAwesome5
-                      name="golf-ball"
-                      size={14}
-                      style={styles.labelIcon}
-                    />
-                    핸디캡
-                  </Text>
-
-                  {handicapLoading ? (
-                    <View style={styles.readonlyBox}>
-                      <Text style={styles.loadingText}>
-                        불러오는 중...
-                      </Text>
-                    </View>
-                  ) : (
-                    <View style={styles.stackSm}>
-                      {handicapInfo?.calculated_handicap != null && (
-                        <View style={styles.autoBox}>
-                          <View style={styles.autoTopRow}>
-                            <Text style={styles.autoTitle}>
-                              자동 계산:{' '}
-                              {handicapInfo.calculated_handicap}
-                            </Text>
-
-                            {handicapInfo.handicap_update_method ===
-                              'AUTO' && (
-                                <View style={styles.badge}>
-                                  <Text style={styles.badgeText}>
-                                    자동
-                                  </Text>
-                                </View>
-                              )}
-                          </View>
-
-                          <Text style={styles.autoSub}>
-                            (
-                            {handicapInfo.handicap_calculation_count ??
-                              0}
-                            경기 기준)
-                          </Text>
-
-                          {handicapInfo.handicap_update_method ===
-                            'AUTO' && (
-                              <Text style={styles.autoHint}>
-                                경기 기록 기반으로 자동 업데이트됩니다
-                              </Text>
-                            )}
-                        </View>
-                      )}
-
-                      <View style={styles.readonlyBox}>
-                        <Text style={styles.readonlyText}>
-                          {handicapInfo?.initial_handicap != null
-                            ? `수동 입력: ${handicapInfo.initial_handicap}`
-                            : profile.handicap
-                              ? `수동 입력: ${profile.handicap}`
-                              : '미등록'}
-                        </Text>
-                      </View>
-                    </View>
-                  )}
-                </View>
-              </>
+                )}
+              </View>
             )}
+
           </View>
 
           {/* 저장 */}
           <View style={styles.footer}>
+            {!isProfileRequiredFlow && (
+              <View style={styles.footerLeftGroup}>
+                <Pressable
+                  onPress={() => navigateWithCap(router, '/mypage/blocked')}
+                  style={({ pressed }) => [
+                    styles.blockedMoveBtn,
+                    pressed && styles.btnPressed,
+                  ]}
+                >
+                  <Text style={styles.blockedMoveBtnText}>차단 관리</Text>
+                </Pressable>
+                <Pressable
+                  onPress={handleMoveToWithdraw}
+                  style={({ pressed }) => [
+                    styles.withdrawMoveBtn,
+                    pressed && styles.btnPressed,
+                  ]}
+                >
+                  <Text style={styles.withdrawMoveBtnText}>회원탈퇴</Text>
+                </Pressable>
+              </View>
+            )}
             <Pressable
               onPress={handleSave}
-              disabled={updateProfilePending}
+              disabled={isSaveDisabled}
               style={({ pressed }) => [
                 styles.saveBtn,
-                updateProfilePending && styles.btnDisabled,
+                isSaveDisabled && styles.saveBtnDisabled,
                 pressed &&
-                !updateProfilePending &&
+                !isSaveDisabled &&
                 styles.btnPressed,
               ]}
             >
@@ -697,65 +790,26 @@ export default function UserProfileEditForm() {
               </Text>
             </Pressable>
           </View>
-        </View>
+          </Card>
 
-        {/* 비밀번호 모달 */}
-        {!isSocialLogin && ChangePasswordModal && (
-          <ChangePasswordModal
-            isOpen={showPasswordModal}
-            onClose={closePasswordModal}
-          />
-        )}
-      </ScrollView>
+        </ScrollView>
 
-      {/* Toast */}
-      {toast?.open && (
-        <View
-          style={[
-            styles.toast,
-            toast.tone === 'error'
-              ? styles.toastError
-              : toast.tone === 'info'
-                ? styles.toastInfo
-                : styles.toastSuccess,
-          ]}
-        >
-          <FontAwesome5
-            name={
-              toast.tone === 'error'
-                ? 'times-circle'
-                : 'check-circle'
-            }
-            size={16}
-            color={colors.white}
-          />
-          <Text style={styles.toastText}>
-            {toast.message}
-          </Text>
-        </View>
-      )}
-    </View>
+        <AppToast
+          toast={toast?.open ? { tone: toast.tone, message: toast.message } : null}
+          autoHideMs={2200}
+          onClose={() => setToast((prev) => ({ ...prev, open: false }))}
+        />
+      </View>
+    </SafeAreaView>
   );
 }
 
 const PRIMARY_600 = colors.green[600];
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
+  safeArea: base.tabScreenSafeArea,
+  root: base.tabScreenSafeArea,
   container: base.container,
-
-  card: {
-    backgroundColor: colors.white,
-    borderRadius: tokens.radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: tokens.padding.md,
-    shadowColor: colors.black,
-    shadowOpacity: 0.06,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
-  },
   cardTitle: { ...base.cardTitle, color: colors.text, marginBottom: tokens.spacing.md },
 
   stackLg: { gap: 18 },
@@ -770,27 +824,59 @@ const styles = StyleSheet.create({
   },
   labelIcon: { marginRight: tokens.spacing.xs2, color: colors.textMuted },
   required: { color: colors.red[500] },
+  optional: { color: colors.gray[400], fontSize: 12 },
 
   input: {
+    ...base.formInput,
     flex: 1,
-    paddingHorizontal: tokens.padding.baseLg,
-    paddingVertical: tokens.padding.sm,
-    fontSize: tokens.font.lg,
-    borderWidth: 1,
-    borderRadius: tokens.radius.md,
-    backgroundColor: colors.white,
   },
   inputLike: {
-    paddingHorizontal: tokens.padding.baseLg,
-    paddingVertical: tokens.padding.sm,
+    paddingHorizontal: tokens.padding.sm,
+    paddingVertical: tokens.padding.base,
     borderWidth: 1,
-    borderRadius: tokens.radius.md,
+    borderRadius: tokens.radius.base,
+    borderColor: colors.neutral[300],
     backgroundColor: colors.white,
   },
-  inputLikeText: { fontSize: tokens.font.lg, color: colors.text },
+  dateInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  dateInputIcon: {
+    marginLeft: tokens.spacing.xs,
+  },
+  inputLikeText: { fontSize: tokens.font.base, color: colors.neutral[900], flex: 1, marginRight: tokens.spacing.xs },
   inputPressed: { opacity: 0.9 },
 
-  inputNormal: { borderColor: colors.inputBorder },
+  birthPickerIos: {
+    marginTop: tokens.spacing.xs,
+    borderWidth: 1,
+    borderRadius: tokens.radius.base,
+    borderColor: colors.neutral[300],
+    backgroundColor: colors.white,
+  },
+  birthPickerActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.padding.sm,
+    paddingVertical: tokens.padding.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.neutral[200],
+  },
+  birthPickerButton: {
+    paddingHorizontal: tokens.padding.base,
+    paddingVertical: tokens.padding.sm,
+    borderRadius: tokens.radius.base,
+    minWidth: 72,
+    alignItems: 'center',
+  },
+  birthPickerConfirm: { backgroundColor: colors.primary[500] },
+  birthPickerCancelText: { fontSize: tokens.font.base, color: colors.neutral[600] },
+  birthPickerConfirmText: { fontSize: tokens.font.base, color: colors.white, fontWeight: '600' },
+
+  inputNormal: { borderColor: colors.neutral[300] },
   inputError: {
     borderColor: colors.red[300],
     backgroundColor: colors.red[50],
@@ -890,7 +976,44 @@ const styles = StyleSheet.create({
     paddingTop: tokens.padding.md,
     borderTopWidth: 1,
     borderTopColor: colors.border,
-    alignItems: 'flex-end',
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: tokens.spacing.xs2,
+  },
+  footerLeftGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.spacing.xs2,
+  },
+  blockedMoveBtn: {
+    paddingHorizontal: tokens.padding.md,
+    paddingVertical: tokens.padding.sm,
+    borderRadius: tokens.radius.md,
+    borderWidth: 1,
+    borderColor: colors.neutral[300],
+    backgroundColor: colors.white,
+  },
+  blockedMoveBtnText: {
+    color: colors.neutral[700],
+    fontWeight: tokens.fontWeight.bold,
+    fontSize: tokens.font.sm,
+  },
+  withdrawMoveBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.spacing.xs2,
+    paddingHorizontal: tokens.padding.md,
+    paddingVertical: tokens.padding.sm,
+    borderRadius: tokens.radius.md,
+    borderWidth: 1,
+    borderColor: colors.error[300],
+    backgroundColor: colors.error[50],
+  },
+  withdrawMoveBtnText: {
+    color: colors.error[700],
+    fontWeight: tokens.fontWeight.bold,
+    fontSize: tokens.font.sm,
   },
   saveBtn: {
     flexDirection: 'row',
@@ -901,20 +1024,49 @@ const styles = StyleSheet.create({
     backgroundColor: PRIMARY_600,
     alignItems: 'center',
   },
-  saveBtnText: { color: colors.white, fontWeight: tokens.fontWeight.extrabold, fontSize: tokens.font.sm },
-
-  toast: {
-    position: 'absolute',
-    top: 24,
-    right: 16,
-    flexDirection: 'row',
-    gap: 10,
-    padding: tokens.padding.baseLg,
-    borderRadius: tokens.radius.baseLg,
-    elevation: 8,
+  saveBtnDisabled: {
+    backgroundColor: colors.neutral[400],
+    opacity: 0.75,
   },
-  toastError: { backgroundColor: colors.red[600] },
-  toastInfo: { backgroundColor: colors.blue[600] },
-  toastSuccess: { backgroundColor: colors.green[600] },
-  toastText: { color: colors.white, fontWeight: tokens.fontWeight.extrabold },
+  saveBtnText: { color: colors.white, fontWeight: tokens.fontWeight.extrabold, fontSize: tokens.font.sm },
+  genderSelectRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  genderBtnMinWidth: {
+    minWidth: 120,   // 원하는 최소 폭
+    flex: 1,         // 좌우 균등 확장
+  },
+  genderBtnBase: {
+    flex: 1,
+    paddingVertical: tokens.padding.sm,
+    borderRadius: tokens.radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+  },
+
+  genderBtnOutline: {
+    backgroundColor: colors.white,
+    borderColor: colors.inputBorder,
+  },
+
+  genderBtnSelected: {
+    backgroundColor: PRIMARY_600,
+    borderColor: PRIMARY_600,
+  },
+
+  genderBtnTextBase: {
+    fontSize: tokens.font.md,
+    fontWeight: tokens.fontWeight.bold,
+  },
+
+  genderBtnTextOutline: {
+    color: colors.textMuted,
+  },
+
+  genderBtnTextSelected: {
+    color: colors.white,
+  },
+
 });

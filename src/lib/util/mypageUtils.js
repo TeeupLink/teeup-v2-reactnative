@@ -1,11 +1,8 @@
+
+import { mypageApi } from '@/lib/api/api';
+import { extractData } from '@/lib/util/responseUtils';
+
 import { colors } from '../../styles/colors';
-import {
-  convertToKST,
-  normalizeNumber,
-  parseTeeTimes,
-  toDateTimeLocalValue,
-  validateMeetingTimeWithTeeTimes,
-} from '../util/meetingUtils';
 
 export function formatProfileDate(value) {
   if (!value) return '-';
@@ -22,32 +19,6 @@ export function getGenderLabel(gender) {
   return gender;
 };
 
-export function normalizeGender(gender) {
-  if (!gender) return 'none';
-  const normalized = String(gender).toUpperCase();
-  if (normalized === 'M' || normalized === 'MALE' || normalized === '남성') return 'male';
-  if (normalized === 'F' || normalized === 'FEMALE' || normalized === '여성') return 'female';
-  return 'none';
-};
-
-export function formatBirthdate(value) {
-  if (!value) return '';
-  if (typeof value === 'string' && value.includes('T')) {
-    return value.split('T')[0];
-  }
-  return value;
-};
-export function isSocialLoginUser(profile) {
-  if (profile?.is_social_login != null) return profile.is_social_login;
-  if (profile?.is_social != null) return profile.is_social;
-  const provider =
-    profile?.provider ||
-    profile?.auth_provider ||
-    profile?.login_provider ||
-    profile?.social_provider;
-  return Boolean(provider && provider !== 'LOCAL' && provider !== 'local');
-};
-
 export function calcHandicapFromAvg(avgStr) {
   const num = Number(avgStr);
   if (!avgStr || Number.isNaN(num)) return null;
@@ -55,15 +26,61 @@ export function calcHandicapFromAvg(avgStr) {
   return Math.max(0, Math.min(72, Math.round(num - 72)));
 };
 
-export function formatDateYYYYMMDD(date) {
-  if (!date) return '';
+const AVERAGE_SCORE_INIT_MIN = 55;
+const AVERAGE_SCORE_INIT_MAX = 144;
+
+export function getAverageScoreInitError(value) {
+  const raw = String(value ?? '').trim();
+
+  if (!raw) {
+    return '초기 평균 타수를 입력해주세요.';
+  }
+
+  if (!/^\d+$/.test(raw)) {
+    return '초기 평균 타수는 숫자만 입력 가능합니다.';
+  }
+
+  const score = Number(raw);
+  if (
+    !Number.isInteger(score) ||
+    score < AVERAGE_SCORE_INIT_MIN ||
+    score > AVERAGE_SCORE_INIT_MAX
+  ) {
+    return '초기 평균 타수는 55~144 사이의 정수만 입력 가능합니다.';
+  }
+
+  return '';
+}
+
+// export function formatDateYYYYMMDD(date) {
+//   if (!date) return '';
+//   const year = date.getFullYear();
+//   const month = String(date.getMonth() + 1).padStart(2, '0');
+//   const day = String(date.getDate()).padStart(2, '0');
+//   return `${year}-${month}-${day}`;
+// };
+/**
+ * Date / ISO string / datetime string → "YYYY-MM-DD"
+ * - RN / Web 공통
+ * - 잘못된 값은 빈 문자열 반환
+ */
+export function formatDateYYYYMMDD(value) {
+  if (!value) return '';
+
+  const date = value instanceof Date ? value : new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
 
-export function parseBirthdate(value) {
+  return `${year}-${month}-${day}`;
+}
+
+function parseBirthdate(value) {
   if (!value) return null;
   if (value instanceof Date) return value;
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -74,18 +91,55 @@ export function parseBirthdate(value) {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 };
 
-export function normalizeBirthdate(value) {
-  if (!value) return '';
-  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) {
-    return value.slice(0, 10);
-  }
-  const parsed = parseBirthdate(value);
-  return parsed ? formatDateYYYYMMDD(parsed) : '';
-};
-
 export function getBirthDateValue(birthdate, fallback) {
   const parsed = parseBirthdate(birthdate);
   return parsed || fallback;
+};
+
+/* ---------------------------------------------------------------
+   생년월일 허용 범위.
+
+   서버(backend routers/auth.py validate_birthdate)가 PUT /users/me 에서
+   "만 14세 이상 · 1900년 이후 · 미래 아님" 을 강제한다. 프런트가 그 범위를
+   모르면 사용자가 고를 수는 있는데 저장할 때 400 으로 처음 알게 된다.
+   그래서 아예 고를 수 없게 같은 범위를 선택기에도 건다.
+   서버 규칙이 바뀌면 여기도 같이 바꿔야 한다.
+----------------------------------------------------------------- */
+export const BIRTHDATE_MIN_AGE = 14;
+export const BIRTHDATE_MIN_YEAR = 1900;
+
+/** 고를 수 있는 가장 늦은 날 = 오늘로부터 만 14년 전 */
+export function getMaxBirthDate(today = new Date()) {
+  const d = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  d.setFullYear(d.getFullYear() - BIRTHDATE_MIN_AGE);
+  return d;
+};
+
+/** 고를 수 있는 가장 이른 날 */
+export function getMinBirthDate() {
+  return new Date(BIRTHDATE_MIN_YEAR, 0, 1);
+};
+
+/** 저장 직전 확인. 선택기를 거치지 않고 들어온 값(웹 직접 입력 등)도 여기서 걸린다 */
+export function getBirthdateError(birthdate, today = new Date()) {
+  if (!birthdate) return '';           // 선택 항목이므로 비어 있는 건 정상
+
+  const parsed = parseBirthdate(birthdate);
+  if (!parsed || !/^\d{4}-\d{2}-\d{2}$/.test(birthdate)) {
+    return '생년월일을 YYYY-MM-DD 형식으로 입력해주세요.';
+  }
+
+  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  if (parsed > startOfToday) {
+    return '생년월일은 미래 날짜일 수 없습니다.';
+  }
+  if (parsed.getFullYear() < BIRTHDATE_MIN_YEAR) {
+    return '올바른 생년월일을 입력해주세요.';
+  }
+  if (parsed > getMaxBirthDate(today)) {
+    return `만 ${BIRTHDATE_MIN_AGE}세 이상만 가입할 수 있습니다.`;
+  }
+  return '';
 };
 
 export function isNicknameSame(profileNickname, formNickname) {
@@ -93,41 +147,12 @@ export function isNicknameSame(profileNickname, formNickname) {
   return profileNickname === (formNickname || '').trim();
 };
 
-export function buildProfileFormData(user, prevFormData) {
-  const averageScore = user?.average_score != null ? String(user.average_score) : '';
-  return {
-    ...prevFormData,
-    nickname: user?.nickname || '',
-    realname: user?.realname || '',
-    phone_number: user?.phone_number || '',
-    birthdate: normalizeBirthdate(user?.birthdate),
-    gender: user?.gender || '',
-    average_score: averageScore,
-    calculatedHandicap: calcHandicapFromAvg(averageScore),
-  };
-};
-
-export function buildProfilePayload(formData, profile, isSocialLogin) {
-  const payload = {
-    nickname: formData.nickname.trim(),
-    realname: formData.realname.trim(),
-    phone_number: formData.phone_number.trim(),
-    birthdate: formData.birthdate || null,
-    gender: formData.gender || profile?.gender || null,
-  };
-
-  if (isSocialLogin) {
-    payload.average_score = formData.average_score ? Number(formData.average_score) : null;
-  }
-
-  return payload;
-};
-
 export function validateProfileForm({
   formData,
-  isSocialLogin,
   isNicknameSameValue,
   nicknameChecked,
+  hasFinalAverageScore,
+  shouldValidateAverageScoreInit = true,
 }) {
   const nextErrors = {};
   const nickname = formData.nickname?.trim();
@@ -150,16 +175,16 @@ export function validateProfileForm({
     nextErrors.phone_number = '전화번호를 입력해주세요.';
   }
 
-  if (!formData.birthdate) {
-    nextErrors.birthdate = '생년월일을 선택해주세요.';
+  // 생년월일은 선택 항목이지만(App Store 5.1.1), 넣었다면 서버와 같은 범위여야 한다.
+  const birthdateError = getBirthdateError(formData.birthdate);
+  if (birthdateError) {
+    nextErrors.birthdate = birthdateError;
   }
 
-  if (isSocialLogin) {
-    const avg = Number(formData.average_score);
-    if (!formData.average_score) {
-      nextErrors.average_score = '평균 타수를 입력해주세요.';
-    } else if (Number.isNaN(avg) || avg < 55 || avg > 144) {
-      nextErrors.average_score = '평균 타수는 55~144 사이여야 합니다.';
+  if (!hasFinalAverageScore && shouldValidateAverageScoreInit) {
+    const averageScoreInitError = getAverageScoreInitError(formData.average_score_init);
+    if (averageScoreInitError) {
+      nextErrors.average_score_init = averageScoreInitError;
     }
   }
 
@@ -211,50 +236,12 @@ export function getChangePasswordScreenError(formData) {
   return '';
 };
 
-export function getHandicapDisplay(profile, handicapInfo) {
-  if (!profile) {
-    return { value: '-', badge: null, description: null, type: 'none' };
-  }
-
-  const hasCalculated =
-    handicapInfo?.calculated_handicap != null &&
-    handicapInfo?.handicap_calculation_count >= 1;
-
-  if (hasCalculated) {
-    return {
-      value: handicapInfo.calculated_handicap.toFixed(1),
-      badge: '자동 계산됨',
-      description: `누적 평균으로 자동 계산됨 (${handicapInfo.handicap_calculation_count}회 기록)`,
-      type: 'calculated',
-    };
-  }
-
-  if (handicapInfo?.initial_handicap != null) {
-    return {
-      value: handicapInfo.initial_handicap.toFixed(1),
-      badge: null,
-      description: '초기 핸디캡',
-      type: 'initial',
-    };
-  }
-
-  if (profile?.handicap != null) {
-    return {
-      value: Number(profile.handicap).toFixed(1),
-      badge: null,
-      description: '기본 핸디캡',
-      type: 'base',
-    };
-  }
-
-  return { value: '-', badge: null, description: null, type: 'none' };
-};
-
 export function buildProfileInfoItems(profile, { formatProfileDate, getGenderLabel }) {
   return [
     { label: '실명', value: profile?.realname || '-' },
     { label: '닉네임', value: profile?.nickname || '-' },
     { label: '이메일', value: profile?.email || '-' },
+    { label: '연락처', value: profile?.phone_number || '-' },
     { label: '성별', value: getGenderLabel(profile?.gender) },
     { label: '생년월일', value: formatProfileDate(profile?.birthdate) },
     { label: '가입일', value: formatProfileDate(profile?.created_at) },
@@ -266,6 +253,8 @@ export function getProfileInfoIconName(label) {
   if (label === '성별') return 'venus-mars';
   if (label === '생년월일') return 'calendar-alt';
   if (label === '가입일') return 'calendar-check';
+  if (label === '연락처') return 'phone';
+  if (label === '닉네임') return 'id-card';
   return 'user-alt';
 };
 export function toYmd(date) {
@@ -378,138 +367,64 @@ export function getWithdrawValidationError({ agreed, confirmText }) {
   return '';
 };
 
-export function getRoundingMeetingTitle(isEditMode) { return isEditMode ? '라운딩 모임 수정' : '라운딩 모임 만들기'; }
+export async function ensureProfileCompleted({
+  router,
+  alertMessage = '클럽 이용 전 프로필을 완성해 주세요!',
+  redirectPath = '/mypage/edit?profile_required=1',
+} = {}) {
+  try {
+    const response = await mypageApi.fetchMyProfile();
+    const user = extractData(response);
 
-export function buildRoundingFormFromData({ data, fallback }) {
-  return ({
-    ...fallback,
-    name: data.name ?? '',
-    description: data.description ?? '',
-    location: data.location ?? '',
-    meeting_time: toDateTimeLocalValue(data.meeting_time),
-    application_deadline: toDateTimeLocalValue(data.application_deadline),
-    club_id: data.club_id ?? data.club?.id ?? '',
-    course_name: data.course_name ?? '',
-    reservation_name: data.reservation_name ?? '',
-    hole_count: data.hole_count ? String(data.hole_count) : '18',
-    tee_times: Array.isArray(data.tee_times) ? data.tee_times.join(', ') : data.tee_times ?? '',
-    max_participants: data.max_participants !== undefined ? String(data.max_participants) : '',
-    team_size: data.team_size !== undefined ? String(data.team_size) : '',
-    team_formation_mode: data.team_formation_mode || fallback.team_formation_mode,
-    meeting_subtype: data.meeting_subtype || fallback.meeting_subtype,
-    green_fee: data.green_fee !== undefined ? String(data.green_fee) : '',
-    caddy_fee: data.caddy_fee !== undefined ? String(data.caddy_fee) : '',
-    cart_fee: data.cart_fee !== undefined ? String(data.cart_fee) : '',
-    settlement_method: data.settlement_method || fallback.settlement_method,
-  });
+    if (!user) {
+      alert('사용자 정보를 불러올 수 없습니다.');
+      return false;
+    }
+
+    const {
+      realname,
+      phone_number,
+      average_score,
+      average_score_init
+    } = user;
+
+    // 생년월일·성별은 선택 항목 (App Store 5.1.1: 핵심 기능에 불필요한 개인정보 강제 금지).
+    // 자동 조편성·티박스 구분에만 쓰이며, 없어도 클럽·모임 이용에 지장 없다.
+    const requiredFields = [
+      realname,
+      phone_number,
+      average_score ?? average_score_init // 평균 타수 둘 중 하나라도 있으면 통과
+    ];
+
+    const isCompleted = !requiredFields.some(
+      v => v == null || v === ''
+    );
+
+    if (!isCompleted) {
+      alert(alertMessage);
+      router.replace(redirectPath);
+      return false;
+    }
+
+    return true;
+  } catch (error) {
+    console.error('프로필 완성 여부 확인 실패:', error);
+    alert('프로필 정보를 확인할 수 없습니다.');
+    return false;
+  }
 }
-
-export function validateRoundingForm(form) {
-  const errors = {};
-  const teeTimes = parseTeeTimes(form.tee_times);
-
-  if (!form.name.trim()) errors.name = '모임명을 입력해주세요.';
-  if (!form.location.trim()) errors.location = '장소를 입력해주세요.';
-  if (!form.meeting_time) errors.meeting_time = '모임 시간을 입력해주세요.';
-  if (!form.application_deadline) errors.application_deadline = '신청 마감일을 입력해주세요.';
-  if (form.meeting_time && form.application_deadline) {
-    const meetingDate = new Date(form.meeting_time);
-    const deadlineDate = new Date(form.application_deadline);
-    if (!Number.isNaN(meetingDate.getTime()) && !Number.isNaN(deadlineDate.getTime())) {
-      if (meetingDate < deadlineDate) {
-        errors.application_deadline = '신청 마감일은 모임 시간 이전이어야 합니다.';
-      }
-    }
-  }
-  if (!form.club_id) errors.club_id = '클럽을 선택해주세요.';
-  if (!form.course_name.trim()) errors.course_name = '골프장명을 입력해주세요.';
-  if (!form.reservation_name.trim()) errors.reservation_name = '예약자명을 입력해주세요.';
-  if (teeTimes.length === 0) errors.tee_times = '티타임을 입력해주세요.';
-  if (form.meeting_time && teeTimes.length > 0) {
-    if (!validateMeetingTimeWithTeeTimes(form.meeting_time, teeTimes)) {
-      errors.meeting_time = '모임 시간은 티업 시간보다 이전이어야 합니다.';
-    }
-  }
-
-  const maxParticipants = normalizeNumber(form.max_participants, 0);
-  const teamSize = normalizeNumber(form.team_size, 0);
-  if (!maxParticipants || maxParticipants <= 0) {
-    errors.max_participants = '최대 참가자 수는 1명 이상이어야 합니다.';
-  }
-  if (!teamSize || teamSize <= 0) {
-    errors.team_size = '한 조당 인원 수는 1명 이상이어야 합니다.';
-  }
-  if (maxParticipants && teamSize && teamSize > maxParticipants) {
-    errors.team_size = '한 조당 인원 수는 최대 참가자 수보다 클 수 없습니다.';
-  }
-
-  const greenFee = normalizeNumber(form.green_fee, -1);
-  const caddyFee = normalizeNumber(form.caddy_fee, -1);
-  const cartFee = normalizeNumber(form.cart_fee, -1);
-  if (greenFee <= 0) errors.green_fee = '그린피를 입력해주세요.';
-  if (caddyFee <= 0) errors.caddy_fee = '캐디피를 입력해주세요.';
-  if (cartFee <= 0) errors.cart_fee = '카트비를 입력해주세요.';
-
-  const holeCount = normalizeNumber(form.hole_count, 18);
-  if (holeCount < 1) {
-    errors.hole_count = '홀 수는 1 이상이어야 합니다.';
-  }
-
-  return errors;
-};
-
-export function resolveSettlementMethod(method, settlementMethods) { return settlementMethods.some((item) => item.id === method) ? method : 'EQUAL_SPLIT'; }
-
-export function buildRoundingPayload({ form, settlementMethods }) {
-  const teeTimes = parseTeeTimes(form.tee_times);
-  const greenFee = normalizeNumber(form.green_fee, 0);
-  const caddyFee = normalizeNumber(form.caddy_fee, 0);
-  const cartFee = normalizeNumber(form.cart_fee, 0);
-
-  return {
-    name: form.name.trim(),
-    description: form.description.trim() || undefined,
-    location: form.location.trim() || undefined,
-    meeting_time: convertToKST(form.meeting_time),
-    application_deadline: convertToKST(form.application_deadline),
-    club_id: form.club_id || undefined,
-    course_name: form.course_name.trim() || undefined,
-    reservation_name: form.reservation_name.trim() || undefined,
-    hole_count: normalizeNumber(form.hole_count, 18),
-    tee_times: teeTimes,
-    max_participants: normalizeNumber(form.max_participants, 0),
-    team_size: normalizeNumber(form.team_size, 0),
-    team_formation_mode: form.team_formation_mode,
-    meeting_subtype: form.meeting_subtype,
-    green_fee: greenFee,
-    caddy_fee: caddyFee,
-    cart_fee: cartFee,
-    total_cost: greenFee + caddyFee + cartFee,
-    settlement_method: resolveSettlementMethod(
-      form.settlement_method,
-      settlementMethods
-    ),
-  };
-};
-
 // export const mypageUtils = {
 //   formatProfileDate,
 //   getGenderLabel,
-//   normalizeGender,
-//   formatBirthdate,
 //   isSocialLoginUser,
 //   calcHandicapFromAvg,
 //   formatDateYYYYMMDD,
 //   parseBirthdate,
-//   normalizeBirthdate,
 //   getBirthDateValue,
 //   isNicknameSame,
-//   buildProfileFormData,
-//   buildProfilePayload,
 //   validateProfileForm,
 //   validateChangePasswordForm,
 //   getChangePasswordScreenError,
-//   getHandicapDisplay,
 //   buildProfileInfoItems,
 //   getProfileInfoIconName,
 //   toYmd,
@@ -531,3 +446,53 @@ export function buildRoundingPayload({ form, settlementMethods }) {
 //   resolveSettlementMethod,
 //   buildRoundingPayload,
 // };
+
+export function getAverageScoreDisplay(profile) {
+  if (!profile) {
+    return { label: '평균 타수', value: '-' };
+  }
+
+  if (profile.average_score != null) {
+    return {
+      label: '평균 타수',
+      value: `${profile.average_score}타`,
+    };
+  }
+
+  if (profile.average_score_init != null) {
+    return {
+      label: '초기 평균 타수',
+      value: `${profile.average_score_init}타`,
+    };
+  }
+
+  return {
+    label: '평균 타수',
+    value: '-',
+  };
+}
+
+export function getHandicapDisplayInfo(profile) {
+  if (!profile) {
+    return { label: '핸디캡', value: '-' };
+  }
+
+  if (profile.handicap != null) {
+    return {
+      label: '핸디캡',
+      value: profile.handicap,
+    };
+  }
+
+  if (profile.handicap_init != null) {
+    return {
+      label: '초기 핸디캡',
+      value: profile.handicap_init,
+    };
+  }
+
+  return {
+    label: '핸디캡',
+    value: '-',
+  };
+}

@@ -2,10 +2,9 @@ import { FontAwesome5 } from '@expo/vector-icons';
 import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import Button from '@/components/ui/Button';
 import { colors } from '@/styles/colors';
 import { tokens } from '@/styles/style';
-
-import Button from '../ui/Button';
 
 const STEP_CONFIG = [
   { key: 'CREATED', label: '모임 생성', icon: 'clipboard-list' },
@@ -23,28 +22,38 @@ const isPastDateTime = (value) => {
   return date.getTime() <= Date.now();
 };
 
+const formatDateTime = (value) => {
+  if (!value) return '미정';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString('ko-KR');
+};
+
 export default function MeetingWorkflowStatus({
   meeting,
   participants = [],
   teams = [],
-  userRole,
-  confirmedParticipants = [],
+  isManager = false,
+  applicationStatus,
   isApplicationDeadlinePassed,
   isApplicationClosedEarly,
   onCloseApplicationEarly,
   onAutoFormTeams,
-  onConfirmTeamFormation,
-  onStartRounding,
+  _onConfirmTeamFormation,
+  _onStartRounding,
   onCompleteRounding,
   onCompleteMeeting,
+  settlementEnabled = true,
 }) {
-  const isManager = userRole === 'ORGANIZER' || userRole === 'HOST' || userRole === 'LEADER';
-  const isRoundingMeeting = meeting?.meeting_type === 'ROUND' || meeting?.meeting_type === 'ROUNDING';
+  const steps = useMemo(() => {
+    if (settlementEnabled !== false) return STEP_CONFIG;
+    return STEP_CONFIG.filter((s) => s.key !== 'SETTLEMENT_CONFIRMED');
+  }, [settlementEnabled]);
 
   const workflowState = useMemo(() => {
     if (!meeting) return 'CREATED';
     if (meeting.status === 'CANCELED') return 'CANCELED';
-    if (meeting.settlement_confirmed) return 'SETTLEMENT_CONFIRMED';
+    if (meeting.settlement_confirmed && settlementEnabled !== false) return 'SETTLEMENT_CONFIRMED';
     if (meeting.rounding_completed_at) return 'ROUNDING_COMPLETED';
     if (meeting.rounding_started_at || meeting.is_completed) return 'COMPLETED';
     if (teams.length > 0) return 'TEAM_FORMED';
@@ -64,27 +73,37 @@ export default function MeetingWorkflowStatus({
     teams.length,
     isApplicationClosedEarly,
     isApplicationDeadlinePassed,
+    settlementEnabled,
   ]);
 
   const workflowIndex = useMemo(() => {
+    let idx;
     switch (workflowState) {
       case 'CREATED':
-        return 0;
+        idx = 0;
+        break;
       case 'PARTICIPANTS_JOINED':
-        return 1;
+        idx = 1;
+        break;
       case 'TEAM_FORMATION_READY':
       case 'TEAM_FORMED':
-        return 2;
+        idx = 2;
+        break;
       case 'COMPLETED':
-        return 3;
+        idx = 3;
+        break;
       case 'ROUNDING_COMPLETED':
-        return 4;
+        idx = 4;
+        break;
       case 'SETTLEMENT_CONFIRMED':
-        return 5;
+        idx = 5;
+        break;
       default:
-        return 0;
+        idx = 0;
     }
-  }, [workflowState]);
+    if (settlementEnabled === false && idx >= 5) return 4;
+    return idx;
+  }, [workflowState, settlementEnabled]);
 
   const isApplicationClosed = useMemo(() => {
     if (!meeting) return false;
@@ -93,29 +112,102 @@ export default function MeetingWorkflowStatus({
     return isPastDateTime(meeting.application_deadline);
   }, [meeting, isApplicationClosedEarly]);
 
-  const confirmedCount = confirmedParticipants?.length || participants.filter((p) => p.status === 'CONFIRMED').length;
-  const canAutoFormTeams =
-    isRoundingMeeting &&
-    isApplicationClosed &&
-    (workflowState === 'PARTICIPANTS_JOINED' || workflowState === 'TEAM_FORMATION_READY') &&
-    confirmedCount >= 4;
+  const isMeetingTimePassed = useMemo(() => {
+    if (!meeting?.meeting_time) return false;
+    return isPastDateTime(meeting.meeting_time);
+  }, [meeting?.meeting_time]);
 
-  const canStartRounding =
-    isRoundingMeeting &&
-    meeting?.team_formation_confirmed_at &&
-    !meeting?.rounding_started_at;
+  const canShowAutoFormTeams = useMemo(
+    () =>
+      Boolean(
+        onAutoFormTeams &&
+        isManager &&
+        isApplicationClosed &&
+        !isMeetingTimePassed &&
+        meeting?.status !== 'CANCELED' &&
+        !meeting?.settlement_confirmed
+      ),
+    [
+      onAutoFormTeams,
+      isManager,
+      isApplicationClosed,
+      isMeetingTimePassed,
+      meeting?.status,
+      meeting?.settlement_confirmed,
+    ],
+  );
 
-  const canCompleteRounding =
-    isRoundingMeeting && meeting?.rounding_started_at && !meeting?.rounding_completed_at;
+  const participantCount = useMemo(() => {
+    const count = applicationStatus?.participant_count;
+    if (Number.isFinite(Number(count))) return Number(count);
+    return participants.length;
+  }, [applicationStatus?.participant_count, participants.length]);
 
-  const canConfirmSettlement =
-    isRoundingMeeting && meeting?.rounding_completed_at && !meeting?.settlement_confirmed;
+  const meetingStatusLabel = useMemo(() => {
+    const status = String(meeting?.status || '').toUpperCase();
+    if (status === 'IN_PROGRESS') return '진행 중';
+    if (status === 'COMPLETED') return '완료';
+    if (status === 'CANCELED') return '취소';
+    return '진행 중';
+  }, [meeting?.status]);
+
+  const summaryRows = useMemo(() => {
+    const currentCount =
+      Number.isFinite(Number(applicationStatus?.participant_count))
+        ? Number(applicationStatus.participant_count)
+        : Number.isFinite(Number(meeting?.participant_count))
+          ? Number(meeting.participant_count)
+          : participants.length;
+    const maxCount =
+      meeting?.max_participants !== null && meeting?.max_participants !== undefined
+        ? meeting.max_participants
+        : '-';
+
+    return [
+      { label: '참가 신청', value: isApplicationClosed ? '마감' : '진행 중' },
+      { label: '현재 참가자', value: `${currentCount} / ${maxCount}명` },
+      { label: '확정 팀', value: teams.length > 0 ? `${teams.length}팀` : '미정' },
+      { label: '모임 상태', value: meetingStatusLabel },
+      { label: '참가 신청 마감', value: formatDateTime(meeting?.application_deadline) },
+    ];
+  }, [
+    isApplicationClosed,
+    applicationStatus?.participant_count,
+    meeting?.application_deadline,
+    meeting?.max_participants,
+    meeting?.participant_count,
+    meetingStatusLabel,
+    participants.length,
+    teams.length,
+  ]);
+
+  const applicationSummary = useMemo(() => {
+    if (!applicationStatus) return null;
+    return {
+      count: participantCount,
+      max: applicationStatus?.max_participants ?? meeting?.max_participants ?? '-',
+      statusLabel: isApplicationClosed ? '마감' : '모집 중',
+    };
+  }, [applicationStatus, participantCount, meeting?.max_participants, isApplicationClosed]);
+
+  const hasActionButtons = Boolean(
+    onCloseApplicationEarly ||
+    onAutoFormTeams ||
+    onCompleteRounding ||
+    (settlementEnabled !== false && onCompleteMeeting)
+  );
+  const hasExistingTeams = teams.length > 0;
 
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>진행 상태</Text>
+      <Text style={styles.title}>모임 진행 상황</Text>
+      <Text style={styles.subtitle}>
+        {settlementEnabled !== false
+          ? '모임 마감에서 정산 확정까지 모임 진행 현황을 확인하세요.'
+          : '모임 마감부터 라운딩 종료까지 진행 현황을 확인하세요. (정산 기능은 클럽 설정에서 꺼져 있습니다.)'}
+      </Text>
       <View style={styles.stepList}>
-        {STEP_CONFIG.map((step, index) => {
+        {steps.map((step, index) => {
           const isCompleted = index < workflowIndex;
           const isActive = index === workflowIndex;
           const color = isCompleted
@@ -139,38 +231,113 @@ export default function MeetingWorkflowStatus({
         })}
       </View>
 
-      <View style={styles.actionRow}>
-        {isManager && onCloseApplicationEarly && !isApplicationClosed && (
-          <Button size="sm" variant="outline" onPress={onCloseApplicationEarly}>
-            모집 마감
-          </Button>
-        )}
-        {isManager && onAutoFormTeams && (
-          <Button size="sm" onPress={onAutoFormTeams} disabled={!canAutoFormTeams}>
-            팀 편성 시작
-          </Button>
-        )}
-        {isManager && onConfirmTeamFormation && workflowState === 'TEAM_FORMED' && (
-          <Button size="sm" onPress={onConfirmTeamFormation}>
-            팀 편성 확정
-          </Button>
-        )}
-        {isManager && onStartRounding && canStartRounding && (
-          <Button size="sm" onPress={onStartRounding}>
-            모임 진행 시작
-          </Button>
-        )}
-        {isManager && onCompleteRounding && canCompleteRounding && (
-          <Button size="sm" onPress={onCompleteRounding}>
-            라운딩 종료
-          </Button>
-        )}
-        {isManager && onCompleteMeeting && canConfirmSettlement && (
-          <Button size="sm" onPress={onCompleteMeeting}>
-            정산 완료 처리
-          </Button>
-        )}
+      {hasActionButtons ? (
+        <View style={styles.actionRow}>
+          {onCloseApplicationEarly ? (
+            <Button
+              style={[
+                styles.actionButtonBase,
+                styles.actionButtonAmberOutline,
+              ]}
+              onPress={onCloseApplicationEarly}
+              textStyle={[styles.actionButtonText, styles.actionButtonTextAmber]}
+            >
+              신청 마감하기
+            </Button>
+          ) : null}
+          {canShowAutoFormTeams ? (
+            <Button
+              style={[
+                styles.actionButtonBase,
+                hasExistingTeams ? styles.actionButtonGreen : styles.actionButtonBlue,
+              ]}
+              onPress={onAutoFormTeams}
+              textStyle={[styles.actionButtonText, styles.actionButtonTextWhite]}
+            >
+              {hasExistingTeams ? '다시 편성하기' : '팀 편성 시작'}
+            </Button>
+          ) : null}
+          {/* {onConfirmTeamFormation ? (
+            <Button
+              style={[
+                styles.actionButtonBase,
+                styles.actionButtonGreen,
+              ]}
+              onPress={onConfirmTeamFormation}
+              textStyle={[styles.actionButtonText, styles.actionButtonTextWhite]}
+            >
+              팀 편성 확정
+            </Button>
+          ) : null} */}
+          {/* {onStartRounding ? (
+            <Button
+              style={[
+                styles.actionButtonBase,
+                styles.actionButtonBlue,
+              ]}
+              onPress={onStartRounding}
+              textStyle={[styles.actionButtonText, styles.actionButtonTextWhite]}
+            >
+              모임 진행 시작
+            </Button>
+          ) : null} */}
+          {onCompleteRounding ? (
+            <Button
+              style={[
+                styles.actionButtonBase,
+                styles.actionButtonOrange,
+              ]}
+              onPress={onCompleteRounding}
+              textStyle={[styles.actionButtonText, styles.actionButtonTextWhite]}
+            >
+              라운딩 종료
+            </Button>
+          ) : null}
+          {settlementEnabled !== false && onCompleteMeeting ? (
+            <Button
+              style={[
+                styles.actionButtonBase,
+                styles.actionButtonPurple,
+              ]}
+              onPress={onCompleteMeeting}
+              textStyle={[styles.actionButtonText, styles.actionButtonTextWhite]}
+            >
+              정산 완료 처리
+            </Button>
+          ) : null}
+        </View>
+      ) : null}
+
+      <View style={styles.summaryCard}>
+        {summaryRows.map((row) => (
+          <View key={row.label} style={styles.summaryRow}>
+            <Text style={styles.summaryLabel}>{row.label}</Text>
+            <Text style={styles.summaryValue}>{row.value}</Text>
+          </View>
+        ))}
       </View>
+
+      {applicationSummary ? (
+        <View style={styles.applicationCard}>
+          <Text style={styles.applicationTitle}>참가 신청 현황</Text>
+          <View style={styles.applicationGrid}>
+            <View style={styles.applicationItem}>
+              <Text style={styles.applicationLabel}>참가 인원</Text>
+              <Text style={styles.applicationValue}>{applicationSummary.count}명</Text>
+            </View>
+            <View style={styles.applicationItem}>
+              <Text style={styles.applicationLabel}>정원</Text>
+              <Text style={styles.applicationValue}>
+                {applicationSummary.max !== '-' ? `${applicationSummary.max}명` : '-'}
+              </Text>
+            </View>
+            <View style={styles.applicationItem}>
+              <Text style={styles.applicationLabel}>모집 상태</Text>
+              <Text style={styles.applicationValue}>{applicationSummary.statusLabel}</Text>
+            </View>
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -187,6 +354,11 @@ const styles = StyleSheet.create({
     fontSize: tokens.font.base,
     fontWeight: tokens.fontWeight.bold,
     color: colors.neutral[900],
+    marginBottom: tokens.spacing.xxs,
+  },
+  subtitle: {
+    fontSize: tokens.font.xs,
+    color: colors.neutral[500],
     marginBottom: tokens.spacing.sm2,
   },
   stepList: {
@@ -231,5 +403,111 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
     marginTop: tokens.spacing.sm2,
+  },
+  actionButtonBase: {
+    borderRadius: tokens.radius.sm,
+    paddingHorizontal: tokens.padding.sm,
+    paddingVertical: tokens.padding.xs,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionButtonPressed: {
+    opacity: 0.9,
+  },
+  actionButtonDisabled: {
+    opacity: 0.5,
+  },
+  actionButtonAmberOutline: {
+    borderWidth: 1,
+    borderColor: colors.warning[600],
+    backgroundColor: colors.warning[50],
+  },
+  actionButtonBlue: {
+    backgroundColor: colors.blue[600],
+  },
+  actionButtonGreen: {
+    backgroundColor: colors.green[600],
+  },
+  actionButtonOrange: {
+    backgroundColor: colors.warning[700],
+  },
+  actionButtonPurple: {
+    backgroundColor: colors.violet[600],
+  },
+  actionButtonText: {
+    fontSize: tokens.font.xs,
+    fontWeight: tokens.fontWeight.semibold,
+  },
+  actionButtonTextWhite: {
+    color: colors.white,
+  },
+  actionButtonTextAmber: {
+    color: colors.warning[700],
+  },
+  summaryCard: {
+    marginTop: tokens.spacing.sm2,
+    borderRadius: tokens.radius.md,
+    borderWidth: 1,
+    borderColor: colors.neutral[200],
+    backgroundColor: colors.neutral[50],
+    paddingHorizontal: tokens.padding.sm,
+    paddingVertical: tokens.padding.sm,
+    gap: 6,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  summaryLabel: {
+    fontSize: tokens.font.xs,
+    color: colors.neutral[500],
+  },
+  summaryValue: {
+    fontSize: tokens.font.xs,
+    color: colors.neutral[800],
+    fontWeight: tokens.fontWeight.semibold,
+    marginLeft: tokens.spacing.sm,
+    textAlign: 'right',
+    flex: 1,
+  },
+  applicationCard: {
+    marginTop: tokens.spacing.sm2,
+    borderRadius: tokens.radius.md,
+    borderWidth: 1,
+    borderColor: colors.neutral[200],
+    backgroundColor: colors.neutral[50],
+    padding: tokens.padding.sm,
+  },
+  applicationTitle: {
+    fontSize: tokens.font.sm,
+    fontWeight: tokens.fontWeight.bold,
+    color: colors.neutral[900],
+    marginBottom: tokens.spacing.xs2,
+  },
+  applicationGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  applicationItem: {
+    minWidth: 90,
+    flex: 1,
+    borderWidth: 1,
+    borderColor: colors.neutral[200],
+    borderRadius: tokens.radius.sm,
+    backgroundColor: colors.white,
+    paddingHorizontal: tokens.padding.xs2,
+    paddingVertical: tokens.padding.xs,
+  },
+  applicationLabel: {
+    fontSize: tokens.font.xxs,
+    color: colors.neutral[500],
+    marginBottom: 2,
+  },
+  applicationValue: {
+    fontSize: tokens.font.sm,
+    color: colors.neutral[900],
+    fontWeight: tokens.fontWeight.bold,
   },
 });

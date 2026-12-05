@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import {
   Pressable,
   Modal as RNModal,
@@ -7,34 +8,89 @@ import {
   View,
 } from 'react-native';
 
+import { getContentMaxWidth } from '@/lib/layout/responsiveLayout';
+import { useResponsiveMetrics } from '@/lib/layout/responsiveMetrics';
+import { fontTitle } from '@/lib/layout/responsiveTokenHelpers';
 import { colors } from '@/styles/colors';
 import { tokens } from '@/styles/style';
+
 export default function Modal({
   visible,
   title,
   children,
   onClose,
   footer,
+  animationType = 'fade',
+  containerStyle,
+  backdropStyle,
+  bodyStyle,
+  scroll = true,
+  closeOnBackdropPress = false,
+  /** 모달 카드 가로 최대값(선호). 화면 폭에 맞춰 더 좁아질 수 있습니다. */
+  maxContentWidth,
+  /** safe-area 반영 콘텐츠 높이 기준 vh% → px (기본 80). */
+  maxContentHeightVh = 80,
 }) {
+  const metrics = useResponsiveMetrics();
+  const preferred = maxContentWidth ?? tokens.layout.contentMaxPreferred;
+  const effectivePreferred = useMemo(() => {
+    if (metrics.isTablet) return Math.min(preferred, metrics.maxContentWidth);
+    return preferred;
+  }, [metrics.isTablet, metrics.maxContentWidth, preferred]);
+
+  const resolvedMaxWidth = useMemo(
+    () => getContentMaxWidth(metrics.width, effectivePreferred, 32),
+    [metrics.width, effectivePreferred],
+  );
+
+  const maxModalHeight = useMemo(
+    () => metrics.contentVh(maxContentHeightVh),
+    [maxContentHeightVh, metrics],
+  );
+
+  const content = (
+    <View
+      style={[
+        styles.container,
+        containerStyle,
+        { maxWidth: resolvedMaxWidth, maxHeight: maxModalHeight },
+      ]}
+    >
+      <View style={styles.header}>
+        <Text style={[styles.title, { fontSize: fontTitle('title', metrics.fontScaleWeak) }]}>{title}</Text>
+        {onClose ? (
+          <Pressable onPress={onClose} style={styles.closeButton}>
+            <Text style={styles.closeText}>x</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {scroll ? (
+        <ScrollView contentContainerStyle={[styles.body, bodyStyle]}>{children}</ScrollView>
+      ) : (
+        <View style={[styles.body, bodyStyle]}>{children}</View>
+      )}
+      {footer ? <View style={styles.footer}>{footer}</View> : null}
+    </View>
+  );
+
   return (
     <RNModal
       visible={visible}
       transparent
-      animationType="fade"
+      animationType={animationType}
       onRequestClose={onClose}
     >
-      <View style={styles.backdrop}>
-        <View style={styles.container}>
-          <View style={styles.header}>
-            <Text style={styles.title}>{title}</Text>
-            <Pressable onPress={onClose} style={styles.closeButton}>
-              <Text style={styles.closeText}>x</Text>
-            </Pressable>
-          </View>
-          <ScrollView contentContainerStyle={styles.body}>{children}</ScrollView>
-          {footer ? <View style={styles.footer}>{footer}</View> : null}
+      {closeOnBackdropPress ? (
+        <Pressable style={[styles.backdrop, backdropStyle]} onPress={onClose}>
+          <Pressable onPress={(event) => event.stopPropagation?.()}>
+            {content}
+          </Pressable>
+        </Pressable>
+      ) : (
+        <View style={[styles.backdrop, backdropStyle]}>
+          {content}
         </View>
-      </View>
+      )}
     </RNModal>
   );
 }
@@ -44,12 +100,14 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'center',
+    alignItems: 'center',
     padding: tokens.padding.md,
   },
   container: {
     backgroundColor: colors.white,
     borderRadius: tokens.radius.lg,
-    maxHeight: '80%',
+    width: '100%',
+    alignSelf: 'center',
     overflow: 'hidden',
   },
   header: {

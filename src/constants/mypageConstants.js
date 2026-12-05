@@ -8,6 +8,16 @@ export const mypageTabRoutes = {
   withdraw: '/mypage/withdraw',
 };
 
+export const mypageTabs = [
+  { id: 'overview', label: '개요' },
+  { id: 'meetings', label: '내 참여내역' },
+  { id: 'records', label: '기록' },
+  { id: 'notifications', label: '알림' },
+  { id: 'edit', label: '회원정보 수정' },
+];
+
+export const mypageValidTabs = ['overview', 'meetings', 'records', 'notifications', 'edit', 'withdraw'];
+
 export const recordStatusTabs = [
   { id: 'all', label: '전체' },
   { id: 'missing', label: '미입력' },
@@ -36,12 +46,6 @@ export const myMeetingsStatusConfig = {
 export const myMeetingsTypeConfig = {
   ROUND: { label: '라운딩', color: colors.accent[600], bg: colors.accent[50] },
   SOCIAL: { label: '소셜', color: colors.primary[600], bg: colors.primary[50] },
-};
-
-export const myMeetingsRoleConfig = {
-  ORGANIZER: { label: '주최자', color: colors.neutral[700], bg: colors.neutral[100] },
-  HOST: { label: '주최자', color: colors.neutral[700], bg: colors.neutral[100] },
-  PARTICIPANT: { label: '참가자', color: colors.neutral[600], bg: colors.neutral[100] },
 };
 
 export const genderOptions = [

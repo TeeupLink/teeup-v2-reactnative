@@ -1,10 +1,11 @@
 import { useRouter } from 'expo-router';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { navigateWithCap } from '@/lib/navigation/cappedHistory';
 import { colors } from '@/styles/colors';
 import { tokens } from '@/styles/style';
 
-const logoImage = require('../../../public/icons/icon-512-transparent.png');
+const logoImage = require('../../../public/icons/icon-600-transparent-full.png');
 
 export default function AppHeader() {
   const router = useRouter();
@@ -13,7 +14,7 @@ export default function AppHeader() {
     <View style={styles.container}>
       <View style={styles.inner}>
         <View style={styles.left}>
-          <Pressable onPress={() => router.push('/')} style={styles.brand}>
+          <Pressable onPress={() => navigateWithCap(router, '/app')} style={styles.brand}>
             <Image source={logoImage} style={styles.logo} resizeMode="contain" />
             <Text style={styles.brandText}>티업링크</Text>
           </Pressable>

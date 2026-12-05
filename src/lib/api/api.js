@@ -1,18 +1,36 @@
+import { Platform } from 'react-native';
+
 import { tokenStorage } from '../tokenStorage';
+import { getNativePushToken } from '../util/pushToken';
 
 import { apiClient } from './apiClient';
 
+const AUTH_PREFIX = '/auth';
+const isWeb = Platform.OS === 'web';
+
+/**
+ * 서버는 API 요청 시 "access" 타입 토큰만 허용합니다.
+ * id_token(Google 등)은 저장하지 않고, 반드시 access_token만 사용합니다.
+ */
 async function saveAuthData(authResponse) {
-  if (!authResponse?.access_token) {
+  const data = authResponse?.data ?? authResponse;
+  const accessToken = data?.access_token ?? data?.accessToken;
+  const refreshToken = data?.refresh_token ?? data?.refreshToken;
+  const user = data?.user ?? authResponse?.user;
+
+  if (!isWeb && (!accessToken || typeof accessToken !== 'string')) {
     throw new Error('액세스 토큰이 없습니다.');
   }
 
-  await tokenStorage.setTokens(authResponse.access_token, authResponse.refresh_token);
-  if (authResponse.user) {
-    await tokenStorage.setUser(authResponse.user);
+  if (!isWeb) {
+    // id_token은 사용하지 않음(서버가 access 토큰만 허용)
+    await tokenStorage.setTokens(accessToken, refreshToken);
+  }
+  if (user) {
+    await tokenStorage.setUser(user);
   }
 
-  return authResponse.user;
+  return user;
 }
 
 function buildNotificationParams(params = {}) {
@@ -35,67 +53,117 @@ function buildClubStatusParams(params = {}) {
   };
 }
 
-async function login(credentials) {
-  const response = await apiClient.post('/auth/login', credentials, { auth: false });
-  await saveAuthData(response);
-  return response;
+function buildMeetingListParams(params = {}) {
+  const {
+    page,
+    limit,
+    search,
+    start_date: startDate,
+    end_date: endDate,
+    status_group: statusGroup,
+    list_type: listType,
+  } = params;
+
+  return {
+    ...(page ? { page } : {}),
+    ...(limit ? { limit } : {}),
+    ...(search ? { search } : {}),
+    ...(startDate ? { start_date: startDate } : {}),
+    ...(endDate ? { end_date: endDate } : {}),
+    ...(statusGroup ? { status_group: statusGroup } : {}),
+    ...(listType ? { list_type: listType } : {}),
+  };
 }
 
-async function register(userData) {
-  return apiClient.post('/auth/register', userData, { auth: false });
-}
+async function syncPushToken({ enabled = true } = {}) {
+  if (Platform.OS === 'web') {
+    return null;
+  }
 
-async function refreshToken(refreshToken) {
-  return apiClient.post('/auth/refresh', { refresh_token: refreshToken }, { auth: false });
-}
+  const pushToken = await getNativePushToken();
+  if (!pushToken) {
+    console.warn('푸시 토큰 동기화 스킵: 디바이스 토큰 없음');
+    return null;
+  }
 
-async function getCurrentUser() {
-  return apiClient.get('/auth/me');
-}
-
-async function changePassword(passwordData) {
-  return apiClient.put('/auth/change-password', null, {
-    params: {
-      current_password: passwordData.current_password,
-      new_password: passwordData.new_password,
-      confirm_password: passwordData.confirm_password,
-    },
+  return apiClient.post(`${AUTH_PREFIX}/push-token`, {
+    push_token: pushToken,
+    token_type: 'FCM',
+    enabled,
   });
 }
 
-async function requestPasswordReset(data) {
-  return apiClient.post('/auth/request-password-reset', data, { auth: false });
-}
-
-async function resetPassword(token, newPassword) {
-  return apiClient.post('/auth/reset-password', { token, new_password: newPassword }, { auth: false });
-}
-
-async function verifyEmail(token) {
-  return apiClient.post('/auth/verify-email', { token }, { auth: false });
-}
-
-async function resendVerification() {
-  return apiClient.post('/auth/resend-verification', null, { auth: false });
-}
-
-async function checkEmail(email) {
-  return apiClient.get('/auth/check-email', { params: { email }, auth: false });
-}
-
-async function checkNickname(nickname) {
-  return apiClient.get('/auth/check-nickname', { params: { nickname }, auth: false });
-}
-
-async function googleLogin(oauthData) {
-  const response = await apiClient.post('/auth/oauth/google/callback', oauthData, { auth: false });
-  await saveAuthData(response);
+async function refreshToken(refreshToken) {
+  const response = isWeb
+    ? await apiClient.post(`${AUTH_PREFIX}/refresh`, undefined, { auth: false })
+    : await apiClient.post(`${AUTH_PREFIX}/refresh`, { refresh_token: refreshToken }, { auth: false });
+  const data = response?.data ?? response;
+  const accessToken = data?.access_token ?? data?.accessToken;
+  const newRefreshToken = data?.refresh_token ?? data?.refreshToken;
+  const user = data?.user ?? response?.user;
+  if (!isWeb && accessToken) {
+    await tokenStorage.setTokens(accessToken, newRefreshToken);
+  }
+  if (user) {
+    await tokenStorage.setUser(user);
+  }
   return response;
 }
 
+async function getCurrentUser() {
+  return apiClient.get(`${AUTH_PREFIX}/me`, { auth: true, redirectOnAuthExpired: false });
+}
+
+async function checkNickname(nickname) {
+  return apiClient.get(`${AUTH_PREFIX}/check-nickname`, { params: { nickname }, auth: false });
+}
+
+async function googleLogin(oauthData) {
+  const response = await apiClient.post(`${AUTH_PREFIX}/oauth/google/callback`, oauthData, { auth: false });
+  await saveAuthData(response);
+  // 호출부에서 response.user 사용 시 대비 (서버가 data 안에 넣어줄 수 있음)
+  const normalized = response?.data ?? response;
+  return { ...response, user: response?.user ?? normalized?.user };
+}
+
+async function appleLogin(oauthData) {
+  const response = await apiClient.post(`${AUTH_PREFIX}/oauth/apple/callback`, oauthData, { auth: false });
+  await saveAuthData(response);
+  const normalized = response?.data ?? response;
+  return { ...response, user: response?.user ?? normalized?.user };
+}
+
+async function passwordLogin({ email, password }) {
+  const response = await apiClient.post(
+    `${AUTH_PREFIX}/login`,
+    { email, password },
+    { auth: false },
+  );
+  await saveAuthData(response);
+  const normalized = response?.data ?? response;
+  return { ...response, user: response?.user ?? normalized?.user };
+}
+
 async function logout() {
-  await tokenStorage.clearTokens();
-  await tokenStorage.clearUser();
+  const refreshToken = isWeb ? null : await tokenStorage.getRefreshToken();
+
+  try {
+    await syncPushToken({ enabled: false });
+  } catch (error) {
+    console.warn('로그아웃 토큰 전송 실패:', error?.message || error);
+  }
+
+  try {
+    await apiClient.post(
+      `${AUTH_PREFIX}/logout`,
+      isWeb ? undefined : { refresh_token: refreshToken }
+    );
+  } catch (error) {
+    console.warn('로그아웃 API 호출 실패:', error?.message || error);
+  } finally {
+    await tokenStorage.clearTokens();
+    await tokenStorage.clearUser();
+  }
 }
 
 async function deleteAccount() {
@@ -103,24 +171,23 @@ async function deleteAccount() {
 }
 
 export const authApi = {
-  login,
-  register,
   refreshToken,
   getCurrentUser,
-  changePassword,
-  requestPasswordReset,
-  resetPassword,
-  verifyEmail,
-  resendVerification,
-  checkEmail,
   checkNickname,
   googleLogin,
+  appleLogin,
+  passwordLogin,
+  syncPushToken,
   logout,
   deleteAccount,
 };
 
+async function fetchMeetings(params) {
+  return apiClient.get('/meetings/', { params: buildMeetingListParams(params) });
+}
+
 async function getRounds(params) {
-  return apiClient.get('/rounds', { params });
+  return fetchMeetings({ ...(params || {}), list_type: 'rounding' });
 }
 
 async function getRound(id) {
@@ -155,20 +222,6 @@ async function getRoundParticipants(id) {
   return apiClient.get(`/rounds/${id}/participants`);
 }
 
-async function updateParticipantStatus(roundId, participantId, data) {
-  return apiClient.patch(
-    `/rounds/${roundId}/participants/${participantId}/status`,
-    data
-  );
-}
-
-async function updateParticipantRole(roundId, participantId, data) {
-  return apiClient.patch(
-    `/rounds/${roundId}/participants/${participantId}/role`,
-    data
-  );
-}
-
 async function removeParticipant(roundId, participantId) {
   return apiClient.delete(`/rounds/${roundId}/participants/${participantId}`);
 }
@@ -185,10 +238,12 @@ async function deleteTeam(roundId, teamId) {
   return apiClient.delete(`/rounds/${roundId}/teams/${teamId}`);
 }
 
-async function addTeamMember(roundId, teamId, userId) {
-  return apiClient.post(`/rounds/${roundId}/teams/${teamId}/members`, {
-    user_id: userId,
-  });
+async function updateRoundTeamsBulk(roundId, data) {
+  return apiClient.put(`/rounds/${roundId}/teams`, data);
+}
+
+async function addTeamMember(roundId, teamId, memberData) {
+  return apiClient.post(`/rounds/${roundId}/teams/${teamId}/members`, memberData);
 }
 
 async function removeTeamMember(roundId, teamId, memberId) {
@@ -200,11 +255,11 @@ async function autoFormTeams(meetingId, data) {
 }
 
 async function getTeamsByMeeting(meetingId) {
-  return apiClient.get('/teams', { params: { meeting_id: meetingId } });
+  return apiClient.get('/teams/', { params: { meeting_id: meetingId } });
 }
 
 async function createTeamByMeeting(meetingId, data) {
-  return apiClient.post('/teams', data, { params: { meeting_id: meetingId } });
+  return apiClient.post('/teams/', data, { params: { meeting_id: meetingId } });
 }
 
 async function updateTeam(teamId, data) {
@@ -280,14 +335,6 @@ async function applyToMeeting(meetingId) {
   return apiClient.post(`/meetings/${meetingId}/apply`);
 }
 
-async function approveParticipant(meetingId, participantId) {
-  return apiClient.post(`/meetings/${meetingId}/participants/${participantId}/approve`);
-}
-
-async function rejectParticipant(meetingId, participantId) {
-  return apiClient.post(`/meetings/${meetingId}/participants/${participantId}/reject`);
-}
-
 async function closeApplicationEarly(meetingId) {
   return apiClient.post(`/meetings/${meetingId}/close-application`);
 }
@@ -298,6 +345,15 @@ async function getApplicationStatus(meetingId) {
 
 async function startTeamFormation(meetingId) {
   return apiClient.post(`/meetings/${meetingId}/start-team-formation`);
+}
+
+// 팀 편성 히스토리 (개설자·리더·매니저만). 서버에 모임별로 최근 20건이 남는다.
+async function fetchFormationHistory(meetingId) {
+  return apiClient.get(`/meetings/${meetingId}/formation-history`);
+}
+
+async function createFormationHistory(meetingId, { title, teams }) {
+  return apiClient.post(`/meetings/${meetingId}/formation-history`, { title, teams });
 }
 
 async function confirmTeamFormation(meetingId) {
@@ -336,6 +392,10 @@ async function createRoundingSettlement(meetingId, data) {
   return apiClient.post(`/meetings/${meetingId}/settlement/rounding`, data);
 }
 
+async function updateRoundingSettlement(meetingId, data) {
+  return apiClient.put(`/meetings/${meetingId}/settlement/rounding`, data);
+}
+
 async function getMySettlement(meetingId) {
   return apiClient.get(`/meetings/${meetingId}/settlement/my`);
 }
@@ -344,12 +404,23 @@ async function createEventSettlement(meetingId, data) {
   return apiClient.post(`/meetings/${meetingId}/settlement/social`, data);
 }
 
+async function updateEventSettlement(meetingId, data) {
+  return apiClient.put(`/meetings/${meetingId}/settlement/social`, data);
+}
+
 async function getMeetingSettlement(meetingId) {
   return apiClient.get(`/meetings/${meetingId}/settlement`);
 }
 
 async function getAvailableParticipants(meetingId) {
   return apiClient.get(`/meetings/${meetingId}/settlement/available-participants`);
+}
+
+async function markParticipantPaid(meetingId, expenseId, data) {
+  return apiClient.patch(
+    `/meetings/${meetingId}/expenses/${expenseId}/participants/mark-paid`,
+    data
+  );
 }
 
 async function addGuest(meetingId, guestData) {
@@ -370,12 +441,11 @@ export const roundsApi = {
   leaveRound,
   cancelRound,
   getRoundParticipants,
-  updateParticipantStatus,
-  updateParticipantRole,
   removeParticipant,
   getRoundTeams,
   createTeam,
   deleteTeam,
+  updateRoundTeamsBulk,
   addTeamMember,
   removeTeamMember,
   autoFormTeams,
@@ -398,8 +468,6 @@ export const roundsApi = {
   markNotificationAsRead,
   markAllNotificationsAsRead,
   applyToMeeting,
-  approveParticipant,
-  rejectParticipant,
   closeApplicationEarly,
   getApplicationStatus,
   startTeamFormation,
@@ -412,10 +480,13 @@ export const roundsApi = {
   completeMeeting,
   confirmSettlement,
   createRoundingSettlement,
+  updateRoundingSettlement,
   getMySettlement,
   createEventSettlement,
+  updateEventSettlement,
   getMeetingSettlement,
   getAvailableParticipants,
+  markParticipantPaid,
   addGuest,
   getGuests,
 };
@@ -425,7 +496,7 @@ async function createSocial(data, config = {}) {
 }
 
 async function getSocials(params) {
-  return apiClient.get('/socials', { params });
+  return fetchMeetings({ ...(params || {}), list_type: 'social' });
 }
 
 async function getSocial(id) {
@@ -441,7 +512,7 @@ async function deleteSocial(id) {
 }
 
 async function joinSocial(id) {
-  return apiClient.post(`/socials/${id}/join`);
+  return apiClient.post(`/socials/${id}/join`, {});
 }
 
 async function leaveSocial(id) {
@@ -452,6 +523,10 @@ async function cancelSocial(id, reason) {
   return apiClient.post(`/socials/${id}/cancel`, { reason });
 }
 
+async function fetchSocialParticipants(meetingId) {
+  return apiClient.get(`/socials/${meetingId}/participants`);
+}
+
 export const socialsApi = {
   createSocial,
   getSocials,
@@ -459,6 +534,7 @@ export const socialsApi = {
   updateSocial,
   deleteSocial,
   joinSocial,
+  fetchSocialParticipants,
   leaveSocial,
   cancelSocial,
 };
@@ -574,7 +650,7 @@ async function getTerms(type) {
 }
 
 async function getNotices(params = {}) {
-  return apiClient.get('/notices', { params });
+  return apiClient.get('/notices/', { params });
 }
 
 async function getNotice(id) {
@@ -604,12 +680,101 @@ export const faqApi = {
   getCategories,
 };
 
+async function getMyInquiries(params = {}) {
+  return apiClient.get('/inquiries/', { params });
+}
+
+async function getInquiry(inquiryId) {
+  return apiClient.get(`/inquiries/${inquiryId}`);
+}
+
+async function createInquiry(data) {
+  return apiClient.post('/inquiries/', data);
+}
+
+async function getInquiryTypes() {
+  return apiClient.get('/inquiries/types/');
+}
+
+export const inquiriesApi = {
+  getMyInquiries,
+  getInquiry,
+  createInquiry,
+  getInquiryTypes,
+};
+
+// ── 신고 / 차단 (App Store Guideline 1.2) ──────────────────────────────
+// target_type: CLUB | MEETING | CLUB_NOTICE | REGULATION | USER
+// reason:      SPAM | ABUSE | INAPPROPRIATE | FRAUD | PRIVACY | OTHER
+async function reportContent({ targetType, targetId, reason, description }) {
+  return apiClient.post('/moderation/reports', {
+    target_type: targetType,
+    target_id: targetId,
+    reason,
+    description: description || null,
+  });
+}
+
+async function getBlockedUsers() {
+  return apiClient.get('/moderation/blocks');
+}
+
+async function blockUser(userId) {
+  return apiClient.post(`/moderation/blocks/${userId}`);
+}
+
+async function unblockUser(userId) {
+  return apiClient.delete(`/moderation/blocks/${userId}`);
+}
+
+export const moderationApi = {
+  reportContent,
+  getBlockedUsers,
+  blockUser,
+  unblockUser,
+};
+
+async function getSidoList() {
+  return apiClient.get('/sido-list', { auth: false });
+}
+
+async function getGunguList(sidoCode) {
+  return apiClient.get('/gungu-list', {
+    params: { sido_code: sidoCode },
+    auth: false,
+  });
+}
+
+export const regionApi = {
+  getSidoList,
+  getGunguList,
+};
+
+/**
+ * 강제 업데이트 정책 조회.
+ *
+ * 인증을 걸지 않는다(auth: false). 막힌 사용자는 로그인조차 못 하는
+ * 상태일 수 있다. 401 로 로그인 화면으로 튕기지도 않게 한다 - 이건
+ * 로그인 여부와 무관한 호출이다.
+ */
+async function getAppVersionPolicy({ platform, version } = {}) {
+  return apiClient.get('/app/version', {
+    params: { platform, version: version || undefined },
+    auth: false,
+    redirectOnAuthExpired: false,
+  });
+}
+
+export const appApi = {
+  getVersionPolicy: getAppVersionPolicy,
+};
+
 async function registerClubApplication(applicationData) {
   return apiClient.post('/clubs/register', applicationData);
 }
 
 async function createClub(data) {
-  return apiClient.post('/clubs', data);
+  return apiClient.post('/clubs/', data);
 }
 
 async function updateClub(clubId, data) {
@@ -618,26 +783,6 @@ async function updateClub(clubId, data) {
 
 async function deleteClub(clubId) {
   return apiClient.delete(`/clubs/${clubId}`);
-}
-
-async function getClubApplications(params = {}) {
-  return apiClient.get('/clubs/applications', { params });
-}
-
-async function getMyClubApplications(params = {}) {
-  return apiClient.get('/clubs/applications/my', { params });
-}
-
-async function getClubApplication(applicationId) {
-  return apiClient.get(`/clubs/applications/${applicationId}`);
-}
-
-async function updateClubApplication(applicationId, data) {
-  return apiClient.put(`/clubs/applications/${applicationId}`, data);
-}
-
-async function cancelClubApplication(applicationId) {
-  return apiClient.put(`/clubs/applications/${applicationId}/cancel`, null);
 }
 
 async function getClubs(params = {}) {
@@ -668,6 +813,22 @@ async function getClubMembers(clubId, params = {}) {
   return apiClient.get(`/clubs/${clubId}/members`, { params });
 }
 
+async function getClubMemberRecordSummary(clubId, userId) {
+  return apiClient.get(`/clubs/${clubId}/members/${userId}/record-summary`);
+}
+
+async function approveClubMembership(clubId, userId) {
+  return apiClient.post(`/clubs/${clubId}/members/${userId}/approve`);
+}
+
+async function rejectClubMembership(clubId, userId) {
+  return apiClient.post(`/clubs/${clubId}/members/${userId}/reject`);
+}
+
+async function searchClubMembersByName(params = {}) {
+  return apiClient.get('/clubs/members/search', { params });
+}
+
 async function updateClubMemberRole(clubId, memberId, data) {
   return apiClient.put(`/clubs/${clubId}/members/${memberId}/role`, data);
 }
@@ -678,6 +839,10 @@ async function removeClubMember(clubId, memberId) {
 
 async function getClubNotices(clubId, params = {}) {
   return apiClient.get(`/clubs/${clubId}/notices`, { params });
+}
+
+async function getClubNotice(clubId, noticeId) {
+  return apiClient.get(`/clubs/${clubId}/notices/${noticeId}`);
 }
 
 async function createClubNotice(clubId, data) {
@@ -693,7 +858,24 @@ async function deleteClubNotice(clubId, noticeId) {
 }
 
 async function getClubRegulations(clubId, params = {}) {
-  return apiClient.get(`/clubs/${clubId}/regulations`, { params });
+  // 백엔드: GET /regulations → { categories } / GET /regulations/list → { data }. 목록은 /list 사용.
+  return apiClient.get(`/clubs/${clubId}/regulations/list`, { params });
+}
+
+async function getClubRegulationCategories(clubId) {
+  return apiClient.get(`/clubs/${clubId}/regulations/categories`);
+}
+
+async function createClubRegulationCategory(clubId, data) {
+  return apiClient.post(`/clubs/${clubId}/regulations/categories`, data);
+}
+
+async function updateClubRegulationCategory(clubId, categoryId, data) {
+  return apiClient.put(`/clubs/${clubId}/regulations/categories/${categoryId}`, data);
+}
+
+async function deleteClubRegulationCategory(clubId, categoryId) {
+  return apiClient.delete(`/clubs/${clubId}/regulations/categories/${categoryId}`);
 }
 
 async function getClubRegulation(clubId, regulationId) {
@@ -720,6 +902,10 @@ async function getClubFees(clubId, params = {}) {
   return apiClient.get(`/clubs/${clubId}/fees`, { params });
 }
 
+async function getClubFee(clubId, feeId) {
+  return apiClient.get(`/clubs/${clubId}/fees/${feeId}`);
+}
+
 async function createClubFee(clubId, data) {
   return apiClient.post(`/clubs/${clubId}/fees`, data);
 }
@@ -732,32 +918,8 @@ async function deleteClubFee(clubId, feeId) {
   return apiClient.delete(`/clubs/${clubId}/fees/${feeId}`);
 }
 
-async function getClubActivities(clubId, params = {}) {
-  return apiClient.get(`/clubs/${clubId}/activities`, { params });
-}
-
-async function createClubActivity(clubId, data) {
-  return apiClient.post(`/clubs/${clubId}/activities`, data);
-}
-
-async function updateClubActivity(clubId, activityId, data) {
-  return apiClient.put(`/clubs/${clubId}/activities/${activityId}`, data);
-}
-
-async function deleteClubActivity(clubId, activityId) {
-  return apiClient.delete(`/clubs/${clubId}/activities/${activityId}`);
-}
-
-async function getClubStats(clubId) {
-  return apiClient.get(`/clubs/${clubId}/stats`);
-}
-
-async function uploadClubFile(clubId, formData) {
-  return apiClient.upload(`/clubs/${clubId}/upload`, formData, {
-    headers: {
-      'Content-Type': 'multipart/form-data',
-    },
-  });
+async function getClubStats(clubId, params = {}) {
+  return apiClient.get(`/clubs/${clubId}/stats`, { params });
 }
 
 export const clubsApi = {
@@ -765,11 +927,6 @@ export const clubsApi = {
   createClub,
   updateClub,
   deleteClub,
-  getClubApplications,
-  getMyClubApplications,
-  getClubApplication,
-  updateClubApplication,
-  cancelClubApplication,
   getClubs,
   getMyClubs,
   getClub,
@@ -777,28 +934,33 @@ export const clubsApi = {
   joinClub,
   leaveClub,
   getClubMembers,
+  getClubMemberRecordSummary,
+  approveClubMembership,
+  rejectClubMembership,
+  searchClubMembersByName,
   updateClubMemberRole,
   removeClubMember,
   getClubNotices,
+  getClubNotice,
   createClubNotice,
   updateClubNotice,
   deleteClubNotice,
   getClubRegulations,
+  getClubRegulationCategories,
+  createClubRegulationCategory,
+  updateClubRegulationCategory,
+  deleteClubRegulationCategory,
   getClubRegulation,
   createClubRegulation,
   updateClubRegulation,
   deleteClubRegulation,
   getClubMeetings,
   getClubFees,
+  getClubFee,
   createClubFee,
   updateClubFee,
   deleteClubFee,
-  getClubActivities,
-  createClubActivity,
-  updateClubActivity,
-  deleteClubActivity,
   getClubStats,
-  uploadClubFile,
 };
 
 async function getActiveTerms() {
@@ -917,6 +1079,30 @@ async function getTermsByType(type) {
   }
 }
 
+async function postAgreementsBulk(payload) {
+  try {
+    const response = await apiClient.post(
+      '/terms/agreements/bulk',
+      payload,
+      {
+        auth: true, // 약관 동의는 로그인 사용자 기준
+      }
+    );
+
+    const data = response;
+
+    // response_model 이 있는 경우를 고려
+    if (data) {
+      return data;
+    }
+
+    return null;
+  } catch (error) {
+    console.error('약관 일괄 동의 실패:', error);
+    throw error; // 호출부에서 UX 처리하도록 throw
+  }
+}
+
 export const termsApi = {
   getActiveTerms,
   getActiveTermsByType,
@@ -925,118 +1111,45 @@ export const termsApi = {
   getActivePrivacyCollectionTerms,
   getActiveMarketingTerms,
   getTerms: getTermsByType,
+  postAgreementsBulk
 };
 
-async function fetchMyClubs(params) {
-  return apiClient.get('/clubs/my', { params: buildClubStatusParams(params || {}) });
-}
+const fetchMyClubs = getMyClubs;
+const fetchRounds = getRounds;
+const fetchSocials = getSocials;
+const fetchRound = getRound;
+const updateRoundById = updateRound;
+const fetchSocial = getSocial;
+const updateSocialById = updateSocial;
+const fetchRoundExpenses = getRoundExpenses;
+const fetchRoundParticipants = getRoundParticipants;
+const fetchRoundTeams = getRoundTeams;
+const fetchApplicationStatus = getApplicationStatus;
+const closeApplicationEarlyByMeeting = closeApplicationEarly;
+const autoFormTeamsByMeeting = autoFormTeams;
+const confirmTeamFormationByMeeting = confirmTeamFormation;
+const startRoundingByMeeting = startRounding;
+const completeRoundingByMeeting = completeRounding;
+const confirmSettlementByMeeting = confirmSettlement;
+const joinRoundByMeeting = joinRound;
+const leaveRoundByMeeting = leaveRound;
+const joinSocialByMeeting = joinSocial;
+const leaveSocialByMeeting = leaveSocial;
+const fetchMyProfile = getMyProfile;
+const fetchUserHandicap = getUserHandicap;
+const fetchMyMeetings = getMyMeetings;
+const fetchMyRoundingMeetings = getMyRoundingMeetings;
+const fetchRoundingStats = getRoundingStats;
+const checkNicknameAvailability = checkNickname;
 
-async function fetchRounds(params) {
-  return apiClient.get('/rounds', { params });
-}
-
-async function fetchSocials(params) {
-  return apiClient.get('/socials', { params });
-}
-
-async function fetchRound(meetingId) {
-  return apiClient.get(`/rounds/${meetingId}`);
-}
-
-async function updateRoundById(meetingId, payload) {
-  return apiClient.put(`/rounds/${meetingId}`, payload);
-}
-
-async function fetchSocial(meetingId) {
-  return apiClient.get(`/socials/${meetingId}`);
-}
-
-async function updateSocialById(meetingId, payload) {
-  return apiClient.put(`/socials/${meetingId}`, payload);
-}
-
-async function fetchRoundExpenses(meetingId) {
-  return apiClient.get(`/rounds/${meetingId}/expenses`);
-}
-
-async function fetchRoundParticipants(meetingId) {
-  return apiClient.get(`/rounds/${meetingId}/participants`);
-}
-
-async function fetchRoundTeams(meetingId) {
-  return apiClient.get(`/rounds/${meetingId}/teams`);
-}
-
-async function fetchApplicationStatus(meetingId) {
-  return apiClient.get(`/meetings/${meetingId}/application-status`);
-}
-
-async function closeApplicationEarlyByMeeting(meetingId) {
-  return apiClient.post(`/meetings/${meetingId}/close-application`);
-}
-
-async function autoFormTeamsByMeeting(meetingId, payload) {
-  return apiClient.post(`/meetings/${meetingId}/teams/auto-formation`, payload);
-}
-
-async function confirmTeamFormationByMeeting(meetingId) {
-  return apiClient.post(`/meetings/${meetingId}/teams/confirm`);
-}
-
-async function startRoundingByMeeting(meetingId) {
-  return apiClient.post(`/meetings/${meetingId}/start-rounding`);
-}
-
-async function completeRoundingByMeeting(meetingId) {
-  return apiClient.post(`/meetings/${meetingId}/complete-rounding`);
-}
-
-async function confirmSettlementByMeeting(meetingId) {
-  return apiClient.post(`/meetings/${meetingId}/settlement/confirm`);
-}
-
-async function joinRoundByMeeting(meetingId) {
-  return apiClient.post(`/rounds/${meetingId}/join`);
-}
-
-async function leaveRoundByMeeting(meetingId) {
-  return apiClient.delete(`/rounds/${meetingId}/leave`);
-}
-
-async function joinSocialByMeeting(meetingId) {
-  return apiClient.post(`/socials/${meetingId}/join`);
-}
-
-async function leaveSocialByMeeting(meetingId) {
-  return apiClient.delete(`/socials/${meetingId}/leave`);
-}
-
-async function fetchMyProfile() {
-  return apiClient.get('/users/profile');
-}
-
-async function fetchUserHandicap(userId) {
-  return apiClient.get(`/users/${userId}/handicap`);
-}
-
-async function fetchMyMeetings(params) {
-  return apiClient.get('/users/my-meetings', { params });
-}
-
-async function fetchMyRoundingMeetings(params) {
-  return apiClient.get('/users/me/rounding-meetings', { params });
-}
-
-async function fetchRoundingStats() {
-  return apiClient.get('/users/me/rounding-stats');
-}
-
-async function checkNicknameAvailability(nickname) {
-  return apiClient.get('/auth/check-nickname', { params: { nickname }, auth: false });
+async function fetchMyParticipatingMeetings(params) {
+  return fetchMeetings({ ...(params || {}), list_type: 'participating' });
 }
 
 export const meetingsApi = {
   fetchMyClubs,
+  fetchFormationHistory,
+  createFormationHistory,
   fetchRounds,
   fetchSocials,
   fetchRound,
@@ -1049,6 +1162,7 @@ export const meetingsApi = {
   updateSocialById,
   fetchRoundExpenses,
   fetchRoundParticipants,
+  fetchSocialParticipants,
   fetchRoundTeams,
   fetchApplicationStatus,
   closeApplicationEarly,
@@ -1071,6 +1185,7 @@ export const meetingsApi = {
   joinSocialByMeeting,
   leaveSocial,
   leaveSocialByMeeting,
+  fetchMyParticipatingMeetings,
 };
 
 export const mypageApi = {
@@ -1082,10 +1197,10 @@ export const mypageApi = {
   fetchMyRoundingMeetings,
   fetchRoundingStats,
   fetchRoundParticipants,
-  changePassword,
   checkNicknameAvailability,
   completeRounding,
   submitSimpleScore,
+  updateSimpleScore,
 };
 
 export const clubApi = {
@@ -1095,9 +1210,6 @@ export const clubApi = {
   createClub,
   updateClub,
   deleteClub,
-  getClubApplications,
-  getClubApplication,
-  updateClubApplication,
   getClubMembership,
   getTerms,
 };

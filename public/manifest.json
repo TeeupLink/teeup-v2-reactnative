@@ -1,18 +1,16 @@
 {
-    "id": "/",
-    "name": "TeeUp",
-    "short_name": "TeeUp",
-    "description": "TeeUp club & meeting platform",
-
-    "start_url": "/",
+    "id": "teeup",
+    "name": "티업링크",
+    "short_name": "티업링크",
+    "description": "티업링크 클럽 & 미팅 플랫폼",
+    "lang": "ko-KR",
+    "dir": "auto",
+    "start_url": "/app",
     "scope": "/",
-
     "display": "standalone",
-    "orientation": "portrait",
-
+    "prefer_related_applications": false,
     "background_color": "#ffffff",
     "theme_color": "#ffffff",
-
     "icons": [
         {
             "src": "/icons/icon-192.png",
@@ -27,13 +25,42 @@
         {
             "src": "/icons/icon-512.png",
             "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/icons/icon-1024.png",
+            "sizes": "1024x1024",
             "type": "image/png"
         },
         {
-            "src": "/icons/icon-512-maskable.png",
-            "sizes": "512x512",
+            "src": "/icons/icon-800-maskable.png",
+            "sizes": "800x800",
             "type": "image/png",
-            "purpose": "any maskable"
+            "purpose": "maskable"
         }
+    ],
+    "screenshots": [
+        {
+            "src": "/screenshots/Screenshot1.jpg",
+            "sizes": "1080x2048",
+            "type": "image/jpeg",
+            "form_factor": "narrow"
+        },
+        {
+            "src": "/screenshots/Screenshot2.jpg",
+            "sizes": "1080x2048",
+            "type": "image/jpeg",
+            "form_factor": "narrow"
+        },
+        {
+            "src": "/screenshots/Screenshot3.jpg",
+            "sizes": "1080x2048",
+            "type": "image/jpeg",
+            "form_factor": "narrow"
+        }
+    ],
+    "categories": [
+        "sports"
     ]
 }

@@ -1,8 +1,61 @@
-import { convertToKST, normalizeNumber, parseTeeTimes, toDateTimeLocalValue, validateMeetingTimeWithTeeTimes } from '../util/meetingUtils';
+import { convertToKST, formatBirthdateForApi, normalizeNumber, parseTeeTimes, toDateTimeLocalValue, validateMeetingTimeWithTeeTimes } from '../util/meetingUtils';
 
 export function getRoundingMeetingTitle(isEditMode) { return isEditMode ? '라운딩 모임 수정' : '라운딩 모임 만들기'; }
 
+function normalizeParticipantId(item) {
+  if (item === null || item === undefined) return null;
+  if (typeof item === 'object') {
+    const id = item.id ?? item.user_id ?? item.member_id ?? null;
+    return id === null || id === undefined ? null : id;
+  }
+  return item;
+}
+
+function normalizeParticipantIds(items) {
+  if (!Array.isArray(items)) return [];
+  const unique = new Map();
+  items.forEach((item) => {
+    const id = normalizeParticipantId(item);
+    if (id === null || id === undefined || id === '') return;
+    unique.set(String(id), id);
+  });
+  return Array.from(unique.values());
+}
+
+function buildParticipantDetails(items) {
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter((item) => item && typeof item === 'object')
+    .map((item) => ({
+      id: item.id ?? item.user_id ?? item.member_id,
+      name:
+        item.name ??
+        item.user?.realname ??
+        item.user?.nickname ??
+        item.nickname ??
+        '',
+      gender: item.gender ?? null,
+      handicap: item.handicap ?? item.handicap_index ?? null,
+      club_id: item.club_id ?? item.club?.id ?? null,
+      club_name: item.club_name ?? item.club?.name ?? '',
+      is_me: Boolean(item.is_me),
+    }))
+    .filter((item) => item.id !== null && item.id !== undefined && item.id !== '');
+}
+
 export function buildRoundingFormFromData({ data, fallback }) {
+  const normalizedParticipants = normalizeParticipantIds(data.selected_participants);
+  const participantDetails =
+    Array.isArray(data.selected_participant_details) && data.selected_participant_details.length > 0
+      ? buildParticipantDetails(data.selected_participant_details)
+      : buildParticipantDetails(data.selected_participants);
+
+  const teeTimesArray = Array.isArray(data.tee_times)
+    ? [...data.tee_times]
+    : data.tee_times
+      ? parseTeeTimes(String(data.tee_times))
+      : [];
+
   return ({
     ...fallback,
     name: data.name ?? '',
@@ -14,7 +67,7 @@ export function buildRoundingFormFromData({ data, fallback }) {
     course_name: data.course_name ?? '',
     reservation_name: data.reservation_name ?? '',
     hole_count: data.hole_count ? String(data.hole_count) : '18',
-    tee_times: Array.isArray(data.tee_times) ? data.tee_times.join(', ') : data.tee_times ?? '',
+    tee_times: teeTimesArray,
     max_participants: data.max_participants !== undefined ? String(data.max_participants) : '',
     team_size: data.team_size !== undefined ? String(data.team_size) : '',
     team_formation_mode: data.team_formation_mode || fallback.team_formation_mode,
@@ -23,15 +76,28 @@ export function buildRoundingFormFromData({ data, fallback }) {
     caddy_fee: data.caddy_fee !== undefined ? String(data.caddy_fee) : '',
     cart_fee: data.cart_fee !== undefined ? String(data.cart_fee) : '',
     settlement_method: data.settlement_method || fallback.settlement_method,
+    is_private: data.is_private ?? false,
+    selected_participants: normalizedParticipants,
+    selected_participant_details: participantDetails,
+    selected_guests: data.selected_guests ?? [],
   });
 }
 
-export function validateRoundingForm(form) {
-  const errors = {};
-  const teeTimes = parseTeeTimes(form.tee_times);
+function getTeeTimesArray(formTeeTimes) {
+  if (Array.isArray(formTeeTimes)) {
+    return formTeeTimes.map((t) => String(t).trim()).filter((t) => t.length > 0);
+  }
+  return parseTeeTimes(formTeeTimes);
+}
 
-  if (!form.name.trim()) errors.name = '모임명을 입력해주세요.';
-  if (!form.location.trim()) errors.location = '장소를 입력해주세요.';
+export function validateRoundingForm(input) {
+  const form = input?.form ?? input ?? {};
+  console.log('Validating rounding form:', form);
+  const errors = {};
+  const teeTimes = getTeeTimesArray(form.tee_times);
+
+  if (!form.name?.trim()) errors.name = '모임명을 입력해주세요.';
+  if (!form.location?.trim()) errors.location = '장소를 입력해주세요.';
   if (!form.meeting_time) errors.meeting_time = '모임 시간을 입력해주세요.';
   if (!form.application_deadline) errors.application_deadline = '신청 마감일을 입력해주세요.';
   if (form.meeting_time && form.application_deadline) {
@@ -44,8 +110,8 @@ export function validateRoundingForm(form) {
     }
   }
   if (!form.club_id) errors.club_id = '클럽을 선택해주세요.';
-  if (!form.course_name.trim()) errors.course_name = '골프장명을 입력해주세요.';
-  if (!form.reservation_name.trim()) errors.reservation_name = '예약자명을 입력해주세요.';
+  if (!form.course_name?.trim()) errors.course_name = '골프장명을 입력해주세요.';
+  if (!form.reservation_name?.trim()) errors.reservation_name = '예약자명을 입력해주세요.';
   if (teeTimes.length === 0) errors.tee_times = '티타임을 입력해주세요.';
   if (form.meeting_time && teeTimes.length > 0) {
     if (!validateMeetingTimeWithTeeTimes(form.meeting_time, teeTimes)) {
@@ -77,18 +143,26 @@ export function validateRoundingForm(form) {
     errors.hole_count = '홀 수는 1 이상이어야 합니다.';
   }
 
+  // 프라이빗 라운딩 검증
+  if (form.is_private) {
+    const selectedParticipants = normalizeParticipantIds(form.selected_participants);
+    if (selectedParticipants.length === 0) {
+      errors.selected_participants = '프라이빗 라운딩은 최소 1명 이상의 참가자를 선택해야 합니다.';
+    }
+  }
+
   return errors;
 };
 
 export function resolveSettlementMethod(method, settlementMethods) { return settlementMethods.some((item) => item.id === method) ? method : 'EQUAL_SPLIT'; }
 
 export function buildRoundingPayload({ form, settlementMethods }) {
-  const teeTimes = parseTeeTimes(form.tee_times);
+  const teeTimes = getTeeTimesArray(form.tee_times);
   const greenFee = normalizeNumber(form.green_fee, 0);
   const caddyFee = normalizeNumber(form.caddy_fee, 0);
   const cartFee = normalizeNumber(form.cart_fee, 0);
 
-  return {
+  const payload = {
     name: form.name.trim(),
     description: form.description.trim() || undefined,
     location: form.location.trim() || undefined,
@@ -111,7 +185,41 @@ export function buildRoundingPayload({ form, settlementMethods }) {
       form.settlement_method,
       settlementMethods
     ),
+    is_private: form.is_private || false,
   };
+
+  // 프라이빗 라운딩인 경우 참가자 및 게스트 정보 추가
+  if (form.is_private) {
+    const selectedParticipants = normalizeParticipantIds(form.selected_participants);
+    if (selectedParticipants.length > 0) {
+      payload.selected_participants = selectedParticipants;
+    }
+
+    const selectedGuests = Array.isArray(form.selected_guests) ? form.selected_guests : [];
+    if (selectedGuests.length > 0) {
+      payload.selected_guests = selectedGuests.map((guest) => {
+        let birthdateValue = undefined;
+        if (guest.birthdate) {
+          const dateStr = String(guest.birthdate).trim();
+          const apiFormatted = formatBirthdateForApi(dateStr);
+          if (apiFormatted) {
+            birthdateValue = apiFormatted;
+          } else {
+            birthdateValue = convertToKST(dateStr);
+          }
+        }
+        return {
+          name: guest.name?.trim(),
+          birthdate: birthdateValue,
+          gender: guest.gender,
+          average_score: guest.average_score ? normalizeNumber(guest.average_score, 0) : undefined,
+          handicap: guest.handicap ? normalizeNumber(guest.handicap, 0) : undefined,
+        };
+      }).filter((guest) => guest.name); // 이름이 있는 게스트만 포함
+    }
+  }
+
+  return payload;
 };
 
 // export const roundingFormUtils = {

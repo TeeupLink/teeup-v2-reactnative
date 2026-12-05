@@ -1,7 +1,7 @@
 import { FontAwesome5 } from '@expo/vector-icons';
 import { Pressable, Text, View } from 'react-native';
 
-import Card from '@/components/ui/Card';
+import StatusBadge from '@/components/ui/StatusBadge';
 import {
   formatCost,
   formatMeetingTime,
@@ -10,12 +10,15 @@ import {
 } from '@/lib/util/meetingUtils';
 import { colors } from '@/styles/colors';
 
-import MeetingBadge from './MeetingBadge';
-
-
-export default function MeetingCard({ meeting, onPress, styles }) {
+export default function MeetingCard({ meeting, onPress, styles, currentUserId }) {
   const meetingType = meeting?.meeting_type || meeting?.type || 'ROUND';
   const maxParticipants = meeting?.max_participants ?? meeting?.maxParticipants;
+  const isPrivate = Boolean(meeting?.is_private ?? meeting?.isPrivate);
+  const organizerId = meeting?.created_by;
+  const isOrganizer =
+    currentUserId != null &&
+    organizerId != null &&
+    String(currentUserId) === String(organizerId);
   const typeConfig = getMeetingTypeBadgeConfig(meetingType);
   const statusBadges = getMeetingStatusBadgeConfigs(meeting);
 
@@ -24,7 +27,7 @@ export default function MeetingCard({ meeting, onPress, styles }) {
       onPress={onPress}
       style={({ pressed }) => [styles.cardPressable, pressed && styles.cardPressed]}
     >
-      <Card style={styles.card}>
+      <View style={styles.card}>
         <View style={styles.cardHeader}>
           <View style={styles.cardTitleArea}>
             <Text style={styles.cardTitle} numberOfLines={1}>
@@ -36,7 +39,7 @@ export default function MeetingCard({ meeting, onPress, styles }) {
           </View>
           <View style={styles.cardBadgeRow}>
             {typeConfig ? (
-              <MeetingBadge
+              <StatusBadge
                 text={typeConfig.text}
                 backgroundColor={typeConfig.backgroundColor}
                 textColor={typeConfig.textColor}
@@ -44,9 +47,27 @@ export default function MeetingCard({ meeting, onPress, styles }) {
                 textStyle={styles.badgeText}
               />
             ) : null}
+            {isOrganizer ? (
+              <StatusBadge
+                text="개설자"
+                backgroundColor={colors.error[50]}
+                textColor={colors.error[700]}
+                style={styles.badge}
+                textStyle={styles.badgeText}
+              />
+            ) : null}
+            {isPrivate ? (
+              <StatusBadge
+                text="프라이빗"
+                backgroundColor={colors.neutral[200]}
+                textColor={colors.neutral[700]}
+                style={styles.badge}
+                textStyle={styles.badgeText}
+              />
+            ) : null}
             <View style={styles.statusBadgeRow}>
               {statusBadges.map((badge) => (
-                <MeetingBadge
+                <StatusBadge
                   key={badge.key}
                   text={badge.text}
                   backgroundColor={badge.backgroundColor}
@@ -118,26 +139,15 @@ export default function MeetingCard({ meeting, onPress, styles }) {
           </View>
         )}
 
-        {meetingType === 'SOCIAL' && meeting?.social_cost ? (
-          <View style={styles.extraList}>
-            <View style={styles.metaItem}>
-              <FontAwesome5 name="dollar-sign" size={12} color={colors.neutral[500]} />
-              <Text style={styles.metaText}>
-                참가 비용(원): {formatCost(meeting.social_cost)}
-              </Text>
-            </View>
-          </View>
-        ) : null}
-
         <View style={styles.cardFooter}>
           <Text style={styles.cardDate}>
             {meeting?.created_at
               ? new Date(meeting.created_at).toLocaleDateString('ko-KR')
               : '-'}
           </Text>
-          <Text style={styles.cardLink}>자세히 보기 →</Text>
+          <Text style={styles.cardLink}>상세 보기</Text>
         </View>
-      </Card>
+      </View>
     </Pressable>
   );
 }

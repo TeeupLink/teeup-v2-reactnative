@@ -1,45 +1,4 @@
-export function createFetchActivitiesHandler({ clubId, fetchClubActivities, extractList, setActivities, setIsLoading, setError }) {
-    return async function () {
-        setError('');
-        if (!clubId) {
-            setActivities([]);
-            setIsLoading(false);
-            return;
-        }
-        try {
-            setIsLoading(true);
-            const response = await fetchClubActivities(clubId, { page: 1, limit: 50 });
-            const list = extractList(response);
-            setActivities(list);
-        } catch (error) {
-            console.error('클럽 활동 내역 조회 실패:', error);
-            setError(error?.message || '활동 내역을 불러오는데 실패했습니다.');
-            setActivities([]);
-        } finally {
-            setIsLoading(false);
-        }
-    };
-}
-export function createFetchClubApplicationHandler({ applicationId, fetchClubApplication, extractData, setApplication, setIsLoading, setError }) {
-    return async function () {
-        if (!applicationId) {
-            setIsLoading(false);
-            return;
-        }
-        try {
-            setIsLoading(true);
-            setError('');
-            const response = await fetchClubApplication(applicationId);
-            const data = extractData(response);
-            setApplication(data);
-        } catch (error) {
-            console.error('클럽 신청 조회 실패:', error);
-            setError(error?.message || '신청 정보를 불러오는데 실패했습니다.');
-        } finally {
-            setIsLoading(false);
-        }
-    };
-}
+import { ensureProfileCompleted } from '@/lib/util/mypageUtils';
 export function createFetchClubDetailHandler({ clubId, fetchClubDetail, extractData, setClub, setIsLoading, setError }) {
     return async function () {
         setError('');
@@ -69,10 +28,52 @@ export function createOpenManageHandler({ clubId, router }) {
     };
 }
 
-export function createJoinRequestHandler({ clubId, router }) {
+export function createOpenMembersHandler({ clubId, router, manage = false }) {
     return () => {
         if (!clubId) return;
+        if (manage) {
+            router.push(`/clubs/${clubId}/members?manage=1`);
+            return;
+        }
         router.push(`/clubs/${clubId}/members`);
+    };
+}
+
+export function createJoinRequestHandler({
+    clubId,
+    requestJoinClub,
+    setIsSubmitting,
+    onSuccess,
+    alert,
+    onOpenJoinApplications,
+}) {
+    return async () => {
+        if (!clubId) return;
+        if (!requestJoinClub) return;
+        try {
+            if (setIsSubmitting) setIsSubmitting(true);
+            const response = await requestJoinClub(clubId);
+            if (!response) return;
+            const message = response?.message || '클럽 가입 신청이 완료되었습니다.';
+            alert('가입 신청 완료', message, [
+                { text: '닫기', style: 'cancel' },
+                {
+                    text: '가입 신청 내역 보기',
+                    onPress: () => {
+                        if (onOpenJoinApplications) onOpenJoinApplications();
+                    },
+                },
+            ]);
+            if (onSuccess) {
+                await onSuccess();
+            }
+        } catch (error) {
+            console.error('클럽 가입 신청 실패:', error);
+            const errorMessage = error?.message || '클럽 가입 신청 중 오류가 발생했습니다.';
+            alert('가입 신청 실패', errorMessage);
+        } finally {
+            if (setIsSubmitting) setIsSubmitting(false);
+        }
     };
 }
 export function createFetchFeesHandler({ clubId, fetchClubFees, extractList, setFees, setIsLoading, setError }) {
@@ -96,22 +97,31 @@ export function createFetchFeesHandler({ clubId, fetchClubFees, extractList, set
         }
     };
 }
-export function createDebouncedSearchHandler({ searchTerm, setDebouncedSearchTerm, setCurrentPage }) {
+
+export function createFeeCreateHandler({ router, clubId }) {
     return () => {
-        setDebouncedSearchTerm(searchTerm);
-        setCurrentPage(1);
+        if (!clubId) return;
+        router.push(`/clubs/${clubId}/fees/create`);
     };
 }
 
+export function createFeePressHandler({ router, clubId }) {
+    return (feeId) =>
+        () => {
+            if (!clubId || !feeId) return;
+            router.push(`/clubs/${clubId}/fees/${feeId}/edit`);
+        };
+}
 export function createFetchClubsHandler({
     activeTab,
     currentPage,
     debouncedSearchTerm,
+    sidoCode,
+    gunguCodes,
     myClubStatusFilter,
     statusFilter,
     userId,
     fetchMyClubs,
-    fetchMyClubApplications,
     fetchClubs,
     normalizePaginatedResponse,
     setClubs,
@@ -127,8 +137,6 @@ export function createFetchClubsHandler({
 
             if (activeTab === 'my') {
                 response = await fetchMyClubs({ page: currentPage, limit: 6 });
-            } else if (activeTab === 'applications') {
-                response = await fetchMyClubApplications({ page: currentPage, limit: 6 });
             } else if (activeTab === 'join-applications') {
                 response = await fetchMyClubs({
                     page: currentPage,
@@ -140,6 +148,8 @@ export function createFetchClubsHandler({
                     page: currentPage,
                     limit: 6,
                     ...(debouncedSearchTerm ? { search: debouncedSearchTerm } : {}),
+                    ...(sidoCode ? { sido_code: sidoCode } : {}),
+                    ...(gunguCodes && gunguCodes.length > 0 ? { gungu_codes: gunguCodes } : {}),
                 });
             }
 
@@ -220,63 +230,12 @@ export function createClubPressHandler({ router, alert }) {
     };
 }
 
-export function createCardPressHandler({ activeTab, router, onClubPress }) {
-    return (club) =>
-        () => {
-            if (activeTab === 'applications') {
-                router.push(`/clubs/applications/${club.id}`);
-                return;
-            }
-            onClubPress(club);
-        };
-}
-
-export function createSearchTermChangeHandler({ setSearchTerm }) {
-    return (value) => {
-        setSearchTerm(value);
-    };
-}
-
-export function createToggleStatusFilterHandler({ setIsStatusFilterOpen }) {
-    return () => {
-        setIsStatusFilterOpen((prev) => !prev);
-    };
-}
-
-export function createStatusFilterSelectHandler({ setStatusFilter, setIsStatusFilterOpen, setCurrentPage }) {
-    return (value) =>
-        () => {
-            setStatusFilter(value);
-            setIsStatusFilterOpen(false);
-            setCurrentPage(1);
-        };
-}
-
-export function createMyStatusFilterHandler({ setMyClubStatusFilter, setCurrentPage }) {
-    return (value) =>
-        () => {
-            setMyClubStatusFilter(value);
-            setCurrentPage(1);
-        };
-}
-
 export function createCreateClubHandler({ router }) {
-    return () => {
+    return async () => {
+        const isCompleted = await ensureProfileCompleted({ router });
+        if (!isCompleted) return;
         router.push('/clubs/register');
     };
-}
-
-export function createBrowseClubsHandler({ onTabChange }) {
-    return () => {
-        onTabChange('all')();
-    };
-}
-
-export function createPageChangeHandler({ setCurrentPage }) {
-    return (pageNum) =>
-        () => {
-            setCurrentPage(pageNum);
-        };
 }
 
 export function createPrevPageHandler({ setCurrentPage }) {
@@ -294,10 +253,26 @@ export function createManageSectionHandler({ clubId, router }) {
     return (route) =>
         () => {
             if (!clubId) return;
+            if (route === 'members') {
+                router.push(`/clubs/${clubId}/members?manage=1`);
+                return;
+            }
+            if (route === 'member-roles') {
+                router.push(`/clubs/${clubId}/members?manage=1&role_manage=1`);
+                return;
+            }
             router.push(`/clubs/${clubId}/${route}`);
         };
 }
-export function createFetchMembersHandler({ clubId, fetchClubMembers, extractList, setMembers, setIsLoading, setError }) {
+export function createFetchMembersHandler({
+    clubId,
+    includePending = false,
+    fetchClubMembers,
+    extractList,
+    setMembers,
+    setIsLoading,
+    setError,
+}) {
     return async function () {
         setError('');
         if (!clubId) {
@@ -307,7 +282,11 @@ export function createFetchMembersHandler({ clubId, fetchClubMembers, extractLis
         }
         try {
             setIsLoading(true);
-            const response = await fetchClubMembers(clubId, { page: 1, limit: 50 });
+            const response = await fetchClubMembers(clubId, {
+                page: 1,
+                limit: 50,
+                ...(includePending ? { all_members: true } : {}),
+            });
             const list = extractList(response);
             setMembers(list);
         } catch (error) {
@@ -347,26 +326,84 @@ export function createFieldChangeHandler({ setFormData }) {
         };
 }
 
-export function createToggleRegularFeeHandler({ setFormData }) {
+export function createToggleRegularFeeHandler({ setFormData, defaultCycleId = '' }) {
     return () => {
         setFormData((prev) => ({
             ...prev,
             hasRegularFee: !prev.hasRegularFee,
             regularFeeAmount: !prev.hasRegularFee ? prev.regularFeeAmount : '',
-            regularFeeCycle: !prev.hasRegularFee ? prev.regularFeeCycle : '',
+            regularFeeCycle: !prev.hasRegularFee ? (prev.regularFeeCycle || defaultCycleId) : '',
             regularFeeDescription: !prev.hasRegularFee ? prev.regularFeeDescription : '',
         }));
     };
 }
 
-export function createSelectRegularFeeCycleHandler({ setFormData }) {
-    return (cycleId) =>
-        () => {
-            setFormData((prev) => ({
-                ...prev,
-                regularFeeCycle: cycleId,
-            }));
-        };
+export function createSidoSelectHandler({ setSelectedSidoCode, setSelectedGunguCodes, setErrors }) {
+    return (value) => {
+        const normalized = value ? String(value) : '';
+        setSelectedSidoCode(normalized);
+        setSelectedGunguCodes([]);
+        if (setErrors) {
+            setErrors((prev) => ({ ...prev, gungu_codes: '' }));
+        }
+    };
+}
+
+export function createToggleGunguHandler({
+    setSelectedGunguCodes,
+    setErrors,
+    maxSelections = 4,
+}) {
+    return (code) => {
+        const normalized = String(code);
+        setSelectedGunguCodes((prev) => {
+            if (prev.includes(normalized)) {
+                const next = prev.filter((item) => item !== normalized);
+                if (setErrors && next.length >= 1 && next.length <= maxSelections) {
+                    setErrors((errorState) => ({ ...errorState, gungu_codes: '' }));
+                }
+                return next;
+            }
+
+            if (prev.length >= maxSelections) {
+                if (setErrors) {
+                    setErrors((errorState) => ({
+                        ...errorState,
+                        gungu_codes: `최대 ${maxSelections}개까지 선택할 수 있어요.`,
+                    }));
+                }
+                return prev;
+            }
+
+            const next = [...prev, normalized];
+            if (setErrors && next.length >= 1 && next.length <= maxSelections) {
+                setErrors((errorState) => ({ ...errorState, gungu_codes: '' }));
+            }
+            return next;
+        });
+    };
+}
+
+export function createRegisterPressHandler({
+    selectedGunguCodes,
+    setErrors,
+    handleRegister,
+    minSelections = 1,
+    maxSelections = 4,
+}) {
+    return () => {
+        if (selectedGunguCodes.length < minSelections || selectedGunguCodes.length > maxSelections) {
+            if (setErrors) {
+                setErrors((prev) => ({
+                    ...prev,
+                    gungu_codes: '시/군/구는 1~4개 선택해주세요.',
+                }));
+            }
+            return;
+        }
+
+        handleRegister();
+    };
 }
 
 export function createSubmitClubRegisterHandler({
@@ -377,18 +414,45 @@ export function createSubmitClubRegisterHandler({
     setIsSubmitting,
     defaultErrors,
     router,
+    successPath = '/app',
+    successParams,
 }) {
     return async function () {
         setErrors(defaultErrors);
+        const contact = String(formData.contact ?? '').trim();
+        if (!contact) {
+            setErrors((prev) => ({
+                ...prev,
+                contact: '대표 연락처를 입력해주세요.',
+            }));
+            return;
+        }
+        if (!/^\d{11}$/.test(contact)) {
+            setErrors((prev) => ({
+                ...prev,
+                contact: '대표 연락처는 숫자 11자리로 입력해주세요.',
+            }));
+            return;
+        }
 
         try {
             setIsSubmitting(true);
             const payload = buildPayload(formData);
             await registerClubApplication(payload);
-            router.replace('/');
+            if (successParams) {
+                router.replace({ pathname: successPath, params: successParams });
+            } else {
+                router.replace(successPath);
+            }
         } catch (error) {
-            const message = error?.message || '클럽 생성에 실패했습니다.';
-            setErrors((prev) => ({ ...prev, general: message }));
+            const message = error?.message || error?.detail || '클럽 생성에 실패했습니다.';
+
+            // 클럽 이름 중복 에러 체크
+            if (error?.status === 400 && (message.includes('이미 사용 중인 클럽 이름') || message.includes('클럽 이름'))) {
+                setErrors((prev) => ({ ...prev, name: message, general: '' }));
+            } else {
+                setErrors((prev) => ({ ...prev, general: message }));
+            }
         } finally {
             setIsSubmitting(false);
         }
@@ -452,18 +516,70 @@ export function createFetchRegulationDetailHandler({
     };
 }
 
-export function createRegulationPressHandler({ router, clubId }) {
-    return (regulationId) => {
-        router.push(`/clubs/${clubId}/regulations/${regulationId}`);
+export function createRegulationEditHandler({ router, clubId, regulationId }) {
+    return () => {
+        router.push(
+            regulationId
+                ? `/clubs/${clubId}/regulations/${regulationId}/edit`
+                : `/clubs/${clubId}/regulations/create`
+        );
     };
 }
 
-export function createRegulationEditHandler({ router, clubId }) {
-    return () => {
-        router.push(`/clubs/${clubId}/regulations/create`);
+export function createNoticePressHandler({ router, clubId }) {
+    return (noticeId) =>
+        () => {
+            if (!clubId || !noticeId) return;
+            router.push(`/clubs/${clubId}/notices/${noticeId}`);
+        };
+}
+
+export function createNoticeEditHandler({ router, clubId }) {
+    return (noticeId) =>
+        () => {
+            if (!clubId || !noticeId) return;
+            router.push(`/clubs/${clubId}/notices/${noticeId}/edit`);
+        };
+}
+
+export function createFetchNoticeDetailHandler({
+    clubId,
+    noticeId,
+    fetchClubNotice,
+    extractData,
+    setNotice,
+    setIsLoading,
+    setError,
+}) {
+    return async function () {
+        setError('');
+        if (!clubId || !noticeId) {
+            setNotice(null);
+            setIsLoading(false);
+            return;
+        }
+        try {
+            setIsLoading(true);
+            const response = await fetchClubNotice(clubId, noticeId);
+            const data = extractData(response);
+            setNotice(data);
+        } catch (error) {
+            console.error('클럽 공지 상세 조회 실패:', error);
+            setError(error?.message || '공지사항을 불러오는데 실패했습니다.');
+        } finally {
+            setIsLoading(false);
+        }
     };
 }
-export function createFetchStatsHandler({ clubId, fetchClubStats, extractData, setStatsData, setIsLoading, setError }) {
+export function createFetchStatsHandler({
+    clubId,
+    fetchClubStats,
+    extractData,
+    setStatsData,
+    setIsLoading,
+    setError,
+    params = {},
+}) {
     return async function () {
         setError('');
         if (!clubId) {
@@ -473,7 +589,7 @@ export function createFetchStatsHandler({ clubId, fetchClubStats, extractData, s
         }
         try {
             setIsLoading(true);
-            const response = await fetchClubStats(clubId);
+            const response = await fetchClubStats(clubId, params);
             const data = extractData(response);
             setStatsData(data);
         } catch (error) {
@@ -486,9 +602,9 @@ export function createFetchStatsHandler({ clubId, fetchClubStats, extractData, s
 }
 
 // export const clubRenderUtils = {
-//     createBrowseClubsHandler, createCardPressHandler, createClubPressHandler, createCreateClubHandler, createDebouncedSearchHandler, createFetchActivitiesHandler,
+//     createClubPressHandler, createCreateClubHandler, createFetchActivitiesHandler,
 //     createFetchClubApplicationHandler,
 //     createFetchClubDetailHandler, createFetchClubsHandler, createFetchFeesHandler, createFetchMembersHandler,
-//     createFetchNoticesHandler, createFetchRegulationDetailHandler, createFetchRegulationsHandler, createFetchStatsHandler, createFieldChangeHandler, createJoinRequestHandler, createManageSectionHandler, createMyStatusFilterHandler, createNextPageHandler, createOpenManageHandler, createPageChangeHandler,
-//     createPrevPageHandler, createRegulationEditHandler, createRegulationPressHandler, createSearchTermChangeHandler, createSelectRegularFeeCycleHandler, createStatusFilterSelectHandler, createSubmitClubRegisterHandler, createTabChangeHandler, createToggleRegularFeeHandler, createToggleStatusFilterHandler
+//     createFetchNoticesHandler, createFetchRegulationDetailHandler, createFetchRegulationsHandler, createFetchStatsHandler, createFieldChangeHandler, createJoinRequestHandler, createManageSectionHandler, createNextPageHandler, createOpenManageHandler,
+//     createPrevPageHandler, createRegulationEditHandler, createSubmitClubRegisterHandler, createTabChangeHandler, createToggleRegularFeeHandler
 // };

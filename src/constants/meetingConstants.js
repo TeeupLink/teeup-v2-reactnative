@@ -1,9 +1,10 @@
 export const meetingTabs = [
   { id: 'rounding', label: '라운딩 모임' },
   { id: 'social', label: '소셜 모임' },
+  { id: 'participating', label: '내가 참가한 모임' },
 ];
 
-export const meetingValidTabs = ['rounding', 'social'];
+export const meetingValidTabs = ['rounding', 'social', 'participating'];
 
 export const socialTypeOptions = [
   { id: 'CASUAL', label: '친목' },
@@ -13,13 +14,16 @@ export const socialTypeOptions = [
 
 export const socialSettlementMethods = [
   { id: 'EQUAL_SPLIT', label: 'N분의 1' },
-  { id: 'TREASURER_PREPAID', label: '총무 선결제' },
-  { id: 'CLUB_FUND', label: '회비에서 지출' },
+  { id: 'CLUB_FUND', label: '전체 회비에서 처리' },
 ];
 
 export const roundingTeamModes = [
-  { id: 'GENDER_SEPARATED', label: '성별 분리' },
-  { id: 'MIXED', label: '혼성' },
+  { id: 'GENDER_SEPARATED_HANDICAP', label: '성별 분리 + 핸디캡 기준' },
+  { id: 'GENDER_SEPARATED_PREVIOUS_RECORD', label: '성별 분리 + 직전대회 성적 기준' },
+  { id: 'GENDER_SEPARATED_RANDOM', label: '성별 분리 + 랜덤' },
+  { id: 'GENDER_MIXED_HANDICAP', label: '성별 혼합 + 핸디캡 기준' },
+  { id: 'GENDER_MIXED_PREVIOUS_RECORD', label: '성별 혼합 + 직전대회 성적 기준' },
+  { id: 'GENDER_MIXED_RANDOM', label: '성별 혼합 + 랜덤' },
 ];
 
 export const roundingMeetingSubtypes = [
@@ -37,5 +41,4 @@ export const meetingDetailTabs = [
   { key: 'participants', label: '참가자' },
   { key: 'teams', label: '팀' },
   { key: 'settlement', label: '정산' },
-  { key: 'my-settlement', label: '내 정산' },
 ];

@@ -1,7 +1,7 @@
 
 import { FontAwesome5 } from '@expo/vector-icons';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
@@ -10,11 +10,13 @@ import {
     ScrollView, StyleSheet, Text,
     View
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import FilterChip from '@/components/mypage/FilterChip';
+import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
+import PaginationNav from '@/components/ui/PaginationNav';
+import SelectableChip from '@/components/ui/SelectableChip';
 import {
-    myMeetingsRoleConfig,
     myMeetingsStatusConfig,
     myMeetingsTypeConfig,
     myMeetingsTypeTabs
@@ -29,7 +31,6 @@ import {
     createPrevPageHandler,
     createResetFiltersHandler,
     createTypeFilterHandler,
-    createTypeTabPressHandler,
 } from '@/lib/handler/mypage';
 import {
     extractList,
@@ -46,6 +47,8 @@ import { base, tokens } from '@/styles/style';
 
 export default function MyMeetingsScreen() {
   const router = useRouter();
+  const pathname = usePathname();
+  const safeAreaEdges = pathname === '/mypage/meetings' ? ['top'] : [];
 
   /* =========================
      State
@@ -68,16 +71,18 @@ export default function MyMeetingsScreen() {
     [setTypeFilter, setPage]
   );
   const handleTypeTabPress = useMemo(
-    () => createTypeTabPressHandler({ onSelect: handleTypeFilterSelect }),
+    () => (tabId) => () => {
+      handleTypeFilterSelect(tabId);
+    },
     [handleTypeFilterSelect]
   );
   const handleStartPickerChange = useMemo(
-    () => createDatePickerChangeHandler({ setValue: setStartDate, setPage, toYmd }),
-    [setStartDate, setPage]
+    () => createDatePickerChangeHandler({ setValue: setStartDate, setPage, toYmd, setShowPicker: setShowStartPicker }),
+    [setStartDate, setPage, setShowStartPicker]
   );
   const handleEndPickerChange = useMemo(
-    () => createDatePickerChangeHandler({ setValue: setEndDate, setPage, toYmd }),
-    [setEndDate, setPage]
+    () => createDatePickerChangeHandler({ setValue: setEndDate, setPage, toYmd, setShowPicker: setShowEndPicker }),
+    [setEndDate, setPage, setShowEndPicker]
   );
   const openStartPicker = useMemo(
     () =>
@@ -169,7 +174,7 @@ export default function MyMeetingsScreen() {
   );
 
   return (
-    <View style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={safeAreaEdges}>
       <ScrollView contentContainerStyle={styles.container}>
         {/* =========================
             Filters
@@ -178,11 +183,12 @@ export default function MyMeetingsScreen() {
           {/* 타입 */}
           <View style={styles.chipRow}>
             {myMeetingsTypeTabs.map(tab => (
-              <FilterChip
+              <SelectableChip
                 key={tab.id}
                 label={tab.label}
                 selected={typeFilter === tab.id}
                 onPress={handleTypeTabPress(tab.id)}
+                styles={styles}
               />
             ))}
           </View>
@@ -190,7 +196,7 @@ export default function MyMeetingsScreen() {
           {/* 날짜 */}
           {/* 시작일 */}
           <Text style={styles.dateText}>시작일</Text>
-          <Pressable style={styles.dateInput} onPress={openStartPicker}>
+          <Pressable style={styles.dateInput} onPress={(ev) => openStartPicker(ev)}>
 
             <Text style={{ fontSize: tokens.font.sm, color: startDate ? colors.neutral[800] : colors.neutral[400] }}>
               {startDate || 'YYYY-MM-DD'}
@@ -199,7 +205,7 @@ export default function MyMeetingsScreen() {
 
           {/* 종료일 */}
           <Text style={styles.dateText}>종료일</Text>
-          <Pressable style={styles.dateInput} onPress={openEndPicker}>
+          <Pressable style={styles.dateInput} onPress={(ev) => openEndPicker(ev)}>
             <Text style={{ fontSize: tokens.font.sm, color: endDate ? colors.neutral[800] : colors.neutral[400] }}>
               {endDate || 'YYYY-MM-DD'}
             </Text>
@@ -266,15 +272,14 @@ export default function MyMeetingsScreen() {
           const type = myMeetingsTypeConfig[meetingType];
           const statusKey = getMeetingStatusKey(meeting);
           const status = myMeetingsStatusConfig[statusKey];
-          const role = myMeetingsRoleConfig[meeting?.role || 'PARTICIPANT'];
           const meetingId = meeting?.id;
           const slug = meetingType === 'ROUND' ? 'rounding' : 'social';
 
           return (
-            <Card key={meetingId || index} style={styles.meetingCard}>
+            <View key={meetingId || index} style={styles.meetingCard}>
               <View style={styles.cardHeader}>
                 <Text style={styles.cardTitle} numberOfLines={1}>
-                  {meeting?.meeting_name || meeting?.title}
+                  {meeting?.name || meeting?.meeting_name || meeting?.title || '모임명 없음'}
                 </Text>
                 <View style={styles.badgeRow}>
                   <View style={[styles.badge, { backgroundColor: type.bg }]}>
@@ -316,20 +321,17 @@ export default function MyMeetingsScreen() {
                     {meeting?.participant_count ?? 0}명 참여
                   </Text>
                 </View>
-                <View style={[styles.badge, { backgroundColor: role.bg }]}>
-                  <Text style={[styles.badgeText, { color: role.color }]}>
-                    {role.label}
-                  </Text>
-                </View>
               </View>
 
-              <Pressable
-                style={styles.detailButton}
-                onPress={handleMeetingDetail(meetingId, slug)}
-              >
-                <Text style={styles.detailButtonText}>상세 보기</Text>
-              </Pressable>
-            </Card>
+              <View style={styles.detailButtonRow}>
+                <Button
+                  style={styles.detailButton}
+                  onPress={handleMeetingDetail(meetingId, slug)}
+                >
+                  <Text style={styles.detailButtonText}>상세 보기</Text>
+                </Button>
+              </View>
+            </View>
           );
         })}
 
@@ -337,59 +339,45 @@ export default function MyMeetingsScreen() {
             Pagination
         ========================= */}
         {totalPages > 1 && (
-          <View style={styles.paginationRow}>
-            <Pressable
-              onPress={handlePrevPage}
-              disabled={page === 1}
-              style={[styles.pageButton, page === 1 && styles.pageButtonDisabled]}
-            >
-              <Text style={styles.pageButtonText}>이전</Text>
-            </Pressable>
-
-            <Text style={styles.paginationText}>
-              {page} / {totalPages}
-            </Text>
-
-            <Pressable
-              onPress={handleNextPage}
-              disabled={page === totalPages}
-              style={[styles.pageButton, page === totalPages && styles.pageButtonDisabled]}
-            >
-              <Text style={styles.pageButtonText}>다음</Text>
-            </Pressable>
-          </View>
+          <PaginationNav
+            mode="simple"
+            currentPage={page}
+            totalPages={totalPages}
+            onPrev={handlePrevPage}
+            onNext={handleNextPage}
+            styles={styles}
+            styleKeys={{
+              container: 'paginationRow',
+              navButton: 'pageButton',
+              navButtonDisabled: 'pageButtonDisabled',
+              navText: 'pageButtonText',
+              summaryText: 'paginationText',
+            }}
+          />
         )}
       </ScrollView>
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: base.safeAreaNeutral,
-  container: base.containerLg,
+  safeArea: base.tabScreenSafeArea,
+  container: base.container,
   filterCard: {
     marginBottom: tokens.spacing.md,
   },
-  sectionTitle: { ...base.sectionTitleSm, marginBottom: tokens.spacing.sm },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    marginBottom: tokens.spacing.sm2,
+  chipRow: { ...base.chipRow, marginBottom: tokens.spacing.sm2 },
+  chip: {
+    ...base.chipBase,
+    backgroundColor: colors.neutral[100],
+    paddingVertical: tokens.padding.xs,
   },
-
-  dateRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: tokens.spacing.sm2,
-  },
+  chipActive: base.chipBaseActive,
+  chipText: base.chipBaseText,
+  chipTextActive: base.chipBaseTextActive,
   dateInput: {
+    ...base.formInput,
     flex: 1,
-    borderWidth: 1,
-    borderColor: colors.neutral[300],
-    borderRadius: tokens.radius.base,
-    paddingVertical: tokens.padding.base,
-    paddingHorizontal: tokens.padding.sm,
-    backgroundColor: colors.white,
     justifyContent: 'center',
   },
   dateText: {
@@ -413,17 +401,8 @@ const styles = StyleSheet.create({
     fontWeight: tokens.fontWeight.semibold,
   },
 
-  stateRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: tokens.padding.md,
-  },
-  stateText: {
-    fontSize: tokens.font.sm,
-    color: colors.neutral[600],
-  },
+  stateRow: base.stateInlineRow,
+  stateText: base.textSmMuted,
   errorText: base.textSmError,
 
   emptyCard: {
@@ -443,7 +422,8 @@ const styles = StyleSheet.create({
   },
 
   meetingCard: {
-    marginBottom: tokens.spacing.md,
+    ...base.tabCard,
+    marginBottom: tokens.spacing.sm2,
   },
   cardHeader: base.rowBetween,
   cardTitle: {
@@ -455,15 +435,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 6,
   },
-  badge: {
-    paddingHorizontal: tokens.padding.xs,
-    paddingVertical: tokens.padding.xxs,
-    borderRadius: tokens.radius.md,
-  },
-  badgeText: {
-    fontSize: tokens.font.xxs,
-    fontWeight: tokens.fontWeight.semibold,
-  },
+  badge: { ...base.badgeBase, borderRadius: tokens.radius.md },
+  badgeText: base.badgeBaseText,
 
   cardSubtitle: {
     fontSize: tokens.font.sm,
@@ -476,22 +449,18 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginTop: tokens.spacing.xs2,
   },
-  metaItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
+  metaItem: base.tabCardMetaItem,
   metaText: {
     fontSize: tokens.font.xs,
     color: colors.neutral[600],
   },
 
+  detailButtonRow: {
+    ...base.tabCardFooterLine,
+  },
   detailButton: {
-    marginTop: tokens.spacing.sm2,
+    ...base.tabCardActionButton,
     backgroundColor: colors.primary[600],
-    paddingVertical: tokens.padding.base,
-    borderRadius: tokens.radius.base,
-    alignItems: 'center',
   },
   detailButtonText: {
     fontSize: tokens.font.sm,
@@ -499,30 +468,9 @@ const styles = StyleSheet.create({
     color: colors.white,
   },
 
-  paginationRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-    marginTop: tokens.spacing.xs2,
-  },
-  pageButton: {
-    paddingHorizontal: tokens.padding.sm,
-    paddingVertical: tokens.padding.xs2,
-    borderRadius: tokens.radius.sm,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.neutral[200],
-  },
-  pageButtonDisabled: {
-    opacity: 0.5,
-  },
-  pageButtonText: {
-    fontSize: tokens.font.sm,
-    color: colors.neutral[700],
-  },
-  paginationText: {
-    fontSize: tokens.font.sm,
-    color: colors.neutral[600],
-  },
+  paginationRow: { ...base.paginationRow, gap: 12 },
+  pageButton: base.paginationNavButtonBordered,
+  pageButtonDisabled: base.paginationNavButtonDisabled,
+  pageButtonText: base.paginationNavText,
+  paginationText: base.paginationSummaryText,
 });

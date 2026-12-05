@@ -1,21 +1,23 @@
 import { FontAwesome5 } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { navigateWithCap } from '@/lib/navigation/cappedHistory';
 import { colors } from '@/styles/colors';
 import { tokens } from '@/styles/style';
 
 import { useAppLayout } from '../../context/AppLayoutContext';
 import { useAuth } from '../../context/AuthContext';
-const MenuItem = ({ icon, label, onPress, isLast }) => (
+const MenuItem = ({ icon, label, onPress, isLast, mounted }) => (
   <View>
     <Pressable
       onPress={onPress}
       style={({ pressed }) => [styles.menuItem, pressed && styles.menuItemPressed]}
     >
       <View style={styles.menuIcon}>
-        <FontAwesome5 name={icon} size={16} color={colors.neutral[600]} />
+        {mounted ? <FontAwesome5 name={icon} size={16} color={colors.neutral[600]} /> : null}
       </View>
       <Text style={styles.menuLabel}>{label}</Text>
     </Pressable>
@@ -28,6 +30,11 @@ export default function FullMenu() {
   const insets = useSafeAreaInsets();
   const { isMenuOpen, closeMenu } = useAppLayout();
   const { isAuthenticated, logout } = useAuth();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   if (!isMenuOpen) {
     return null;
@@ -36,19 +43,19 @@ export default function FullMenu() {
   const navigate = (path, requiresAuth = false) => {
     closeMenu();
     if (requiresAuth && !isAuthenticated) return;
-    router.push(path);
+    navigateWithCap(router, path);
   };
 
   const handleLogout = async () => {
     await logout();
     closeMenu();
-    router.replace('/');
+    router.replace('/app');
   };
 
   const menuCategories = [
     {
       items: [
-        { icon: 'home', label: '홈', onPress: () => navigate('/') },
+        { icon: 'home', label: '홈', onPress: () => navigate('/app') },
         { icon: 'users', label: '클럽 찾기', onPress: () => navigate('/clubs') },
         { icon: 'list', label: '모임 목록', onPress: () => navigate('/meetings') },
         ...(isAuthenticated
@@ -84,7 +91,11 @@ export default function FullMenu() {
       items: [
         { icon: 'file-alt', label: '공지사항', onPress: () => navigate('/notices') },
         { icon: 'question-circle', label: 'FAQ', onPress: () => navigate('/faq') },
+        ...(isAuthenticated
+          ? [{ icon: 'envelope', label: '1:1 문의', onPress: () => navigate('/inquiries', true) }]
+          : []),
         { icon: 'file-alt', label: '이용약관', onPress: () => navigate('/terms') },
+        { icon: 'user-times', label: '계정 및 데이터 삭제 요청 안내', onPress: () => navigate('/delete-account') },
         ...(isAuthenticated ? [{ icon: 'sign-out-alt', label: '로그아웃', onPress: handleLogout }] : []),
       ],
     },
@@ -95,8 +106,14 @@ export default function FullMenu() {
       <View style={styles.sheet}>
         <View style={[styles.sheetHeader, { paddingTop: insets.top, height: 56 + insets.top }]}>
           <Text style={styles.sheetTitle}>전체메뉴</Text>
-          <Pressable onPress={closeMenu} style={styles.closeButton}>
-            <FontAwesome5 name="times" size={20} color={colors.neutral[400]} />
+          <Pressable
+            onPress={closeMenu}
+            style={styles.closeButton}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="전체메뉴 닫기"
+          >
+            {mounted ? <FontAwesome5 name="times" size={18} color={colors.neutral[700]} /> : null}
           </Pressable>
         </View>
         <ScrollView contentContainerStyle={styles.sheetContent}>
@@ -112,14 +129,17 @@ export default function FullMenu() {
                   label={item.label}
                   onPress={item.onPress}
                   isLast={itemIndex === category.items.length - 1}
+                  mounted={mounted}
                 />
               ))}
             </View>
           ))}
         </ScrollView>
-        <View style={[styles.menuFooter, { paddingBottom: Math.max(insets.bottom, 10) }]}>
-          <Text style={styles.menuFooterText}>© 2025 티업링크. All rights reserved.</Text>
-        </View>
+        {Platform.OS === 'web' && (
+          <View style={[styles.menuFooter, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+            <Text style={styles.menuFooterText}>© 티업링크. All rights reserved.</Text>
+          </View>
+        )}
       </View>
     </View>
   );
@@ -153,7 +173,12 @@ const styles = StyleSheet.create({
     color: colors.neutral[900],
   },
   closeButton: {
-    padding: tokens.padding.xs2,
+    width: 32,
+    height: 32,
+    borderRadius: tokens.radius.pill,
+    backgroundColor: colors.neutral[100],
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   sheetContent: {
     paddingHorizontal: tokens.padding.md,

@@ -1,6 +1,7 @@
 import { FontAwesome5 } from '@expo/vector-icons';
 import { Image, Pressable, Text, View } from 'react-native';
 
+import StatusBadge from '@/components/ui/StatusBadge';
 import {
   formatClubDate,
   getClubMembershipStatusBadgeConfig,
@@ -10,12 +11,8 @@ import {
 } from '@/lib/util/clubUtils';
 import { colors } from '@/styles/colors';
 
-import ClubBadge from './ClubBadge';
-
-
-
-export default function ClubCard({ club, variant, onPress, styles, logoImage }) {
-  const showStatus = variant === 'all' || variant === 'my' || variant === 'applications';
+export default function ClubCard({ club, variant, onPress, styles, logoImage, locationLabel }) {
+  const showStatus = variant === 'all' || variant === 'my';
   const showMembershipStatus = variant === 'my' || variant === 'join-applications';
   const showMembershipRole = variant === 'my' || variant === 'join-applications';
 
@@ -47,7 +44,7 @@ export default function ClubCard({ club, variant, onPress, styles, logoImage }) 
           </View>
           <View style={styles.badgeStack}>
             {statusConfig ? (
-              <ClubBadge
+              <StatusBadge
                 text={statusConfig.text}
                 backgroundColor={statusConfig.bg}
                 textColor={statusConfig.fg}
@@ -56,7 +53,7 @@ export default function ClubCard({ club, variant, onPress, styles, logoImage }) 
               />
             ) : null}
             {membershipConfig ? (
-              <ClubBadge
+              <StatusBadge
                 text={membershipConfig.text}
                 backgroundColor={membershipConfig.bg}
                 textColor={membershipConfig.fg}
@@ -69,7 +66,7 @@ export default function ClubCard({ club, variant, onPress, styles, logoImage }) 
 
         <View style={styles.badgeRow}>
           {typeConfig ? (
-            <ClubBadge
+            <StatusBadge
               text={typeConfig.text}
               backgroundColor={typeConfig.bg}
               textColor={typeConfig.fg}
@@ -78,7 +75,7 @@ export default function ClubCard({ club, variant, onPress, styles, logoImage }) 
             />
           ) : null}
           {roleConfig ? (
-            <ClubBadge
+            <StatusBadge
               text={roleConfig.text}
               backgroundColor={roleConfig.bg}
               textColor={roleConfig.fg}
@@ -96,7 +93,7 @@ export default function ClubCard({ club, variant, onPress, styles, logoImage }) 
           <View style={styles.metaItem}>
             <FontAwesome5 name="map-marker-alt" size={12} color={colors.neutral[500]} />
             <Text style={styles.metaText} numberOfLines={1}>
-              {club?.location || '-'}
+              {locationLabel || club?.location || '-'}
             </Text>
           </View>
           <View style={styles.metaItem}>
@@ -107,11 +104,9 @@ export default function ClubCard({ club, variant, onPress, styles, logoImage }) 
 
         <View style={styles.cardFooter}>
           <Text style={styles.cardDate}>
-            {variant === 'applications'
-              ? `신청일: ${formatClubDate(club?.created_at)}`
-              : formatClubDate(club?.created_at || club?.joined_at)}
+            {formatClubDate(club?.created_at || club?.joined_at)}
           </Text>
-          <Text style={styles.cardLink}>자세히 보기 →</Text>
+          <Text style={styles.cardLink}>상세 보기</Text>
         </View>
       </View>
     </Pressable>

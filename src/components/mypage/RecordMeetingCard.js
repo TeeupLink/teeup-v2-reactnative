@@ -9,24 +9,35 @@ import { colors } from '@/styles/colors';
 export default function RecordMeetingCard({
   meeting,
   isCompleted = false,
-  currentHandicap,
   onOpenDetail,
   onOpenScore,
-  onOpenComingSoon,
+  onOpenHoleScore,
   styles,
 }) {
+  const hasHoleScores = Boolean(meeting?.has_hole_scores);
   const handleOpenDetail = useMemo(
     () => onOpenDetail(meeting.meeting_id),
     [onOpenDetail, meeting.meeting_id]
   );
   const handleOpenScore = useMemo(
-    () => onOpenScore(meeting),
+    () => () => onOpenScore(meeting),
     [onOpenScore, meeting]
   );
-  const handleOpenComingSoon = useMemo(
-    () => onOpenComingSoon(),
-    [onOpenComingSoon]
+  const handleOpenHoleScore = useMemo(
+    () => () => onOpenHoleScore(meeting),
+    [onOpenHoleScore, meeting]
   );
+  const detailButtonStyle = hasHoleScores ? styles.softPrimaryBtn : styles.outlineBtn;
+  const detailButtonTextStyle = hasHoleScores
+    ? styles.softPrimaryBtnText
+    : styles.outlineBtnText;
+  const detailButtonText = hasHoleScores ? '상세 수정' : '상세입력';
+
+  const handicapDisplayText = useMemo(() => {
+    const v = meeting.handicap_after_round ?? meeting.handicap_used;
+    if (v == null || v === '') return '—';
+    return asNumber(v, 0).toFixed(1);
+  }, [meeting.handicap_after_round, meeting.handicap_used]);
 
   return (
     <View
@@ -47,10 +58,6 @@ export default function RecordMeetingCard({
         <Text style={styles.meetingDateText}>
           경기일: {formatKoreanDate(meeting.meeting_time)}
         </Text>
-        <Text style={styles.meetingDot}>•</Text>
-        <Text style={styles.meetingDateText}>
-          종료일: {formatKoreanDate(meeting.rounding_completed_at)}
-        </Text>
       </View>
 
       {isCompleted && (
@@ -59,14 +66,10 @@ export default function RecordMeetingCard({
             <Text style={styles.scoreLabel}>라운딩 스코어</Text>
             <Text style={styles.scoreValue}>{meeting.gross_score}</Text>
           </View>
-          {currentHandicap !== null && currentHandicap !== undefined && (
-            <View style={{ flex: 1 }}>
-              <Text style={styles.scoreLabel}>업데이트된 핸디캡</Text>
-              <Text style={styles.handicapGreen}>
-                {asNumber(currentHandicap, 0).toFixed(1)}
-              </Text>
-            </View>
-          )}
+          <View style={{ flex: 1 }}>
+            <Text style={styles.scoreLabel}>경기 핸디캡</Text>
+            <Text style={styles.handicapGreen}>{handicapDisplayText}</Text>
+          </View>
         </View>
       )}
 
@@ -87,13 +90,13 @@ export default function RecordMeetingCard({
             </Pressable>
 
             <Pressable
-              onPress={handleOpenComingSoon}
+              onPress={handleOpenHoleScore}
               style={({ pressed }) => [
-                styles.outlineBtn,
+                detailButtonStyle,
                 pressed && { opacity: 0.9 },
               ]}
             >
-              <Text style={styles.outlineBtnText}>상세 입력</Text>
+              <Text style={detailButtonTextStyle}>{detailButtonText}</Text>
             </Pressable>
           </>
         ) : (
@@ -116,13 +119,13 @@ export default function RecordMeetingCard({
             </Pressable>
 
             <Pressable
-              onPress={handleOpenComingSoon}
+              onPress={handleOpenHoleScore}
               style={({ pressed }) => [
-                styles.softPrimaryBtn,
+                detailButtonStyle,
                 pressed && { opacity: 0.9 },
               ]}
             >
-              <Text style={styles.softPrimaryBtnText}>상세 수정</Text>
+              <Text style={detailButtonTextStyle}>{detailButtonText}</Text>
             </Pressable>
           </>
         )}

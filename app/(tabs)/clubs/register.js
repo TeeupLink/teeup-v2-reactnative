@@ -1,27 +1,32 @@
 import { FontAwesome5 } from '@expo/vector-icons';
+import { Picker } from '@react-native-picker/picker';
 import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-    Pressable,
-    ScrollView, StyleSheet, Text,
-    TextInput,
-    View
+  ActivityIndicator,
+  Pressable,
+  ScrollView, StyleSheet, Text,
+  TextInput,
+  View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import ChipOption from '@/components/clubs/ChipOption';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import ScreenHeader from '@/components/ui/ScreenHeader';
+import SelectableChip from '@/components/ui/SelectableChip';
 import { clubFeeCycles, clubRegisterTypes } from '@/constants/clubConstants';
-import { clubsApi } from '@/lib/api/api';
+import { clubsApi, regionApi } from '@/lib/api/api';
 import {
-    createFieldChangeHandler,
-    createSelectRegularFeeCycleHandler,
-    createSubmitClubRegisterHandler,
-    createToggleRegularFeeHandler,
+  createFieldChangeHandler,
+  createRegisterPressHandler,
+  createSidoSelectHandler,
+  createSubmitClubRegisterHandler,
+  createToggleGunguHandler,
+  createToggleRegularFeeHandler,
 } from '@/lib/handler/clubs';
 import { buildClubRegisterPayload, defaultClubRegisterErrors } from '@/lib/util/clubUtils';
+import { extractList } from '@/lib/util/responseUtils';
 import { colors } from '@/styles/colors';
 import { base, tokens } from '@/styles/style';
 
@@ -35,29 +40,54 @@ export default function ClubRegisterScreen() {
     type: 'REGULAR',
     description: '',
     memberCount: '1',
-    location: '',
+    sidoCode: '',
+    gunguCodes: [],
     contact: '',
     additionalInfo: '',
     attachment: '',
     hasRegularFee: false,
     regularFeeAmount: '',
-    regularFeeCycle: '',
+    regularFeeCycle: clubFeeCycles[0]?.id ?? '',
     regularFeeDescription: '',
   });
 
   const [errors, setErrors] = useState(defaultClubRegisterErrors);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [sidoOptions, setSidoOptions] = useState([]);
+  const [gunguOptions, setGunguOptions] = useState([]);
+  const [selectedSidoCode, setSelectedSidoCode] = useState('');
+  const [selectedGunguCodes, setSelectedGunguCodes] = useState([]);
+  const [isSidoLoading, setIsSidoLoading] = useState(false);
+  const [isGunguLoading, setIsGunguLoading] = useState(false);
+  const [regionFetchError, setRegionFetchError] = useState('');
 
   const handleChange = useMemo(
     () => createFieldChangeHandler({ setFormData }),
     [setFormData]
   );
+  const handleContactChange = useMemo(
+    () => (value) => {
+      const digitsOnly = String(value ?? '').replace(/\D/g, '').slice(0, 11);
+      setFormData((prev) => ({ ...prev, contact: digitsOnly }));
+      setErrors((prev) => ({ ...prev, contact: '' }));
+    },
+    [setFormData, setErrors]
+  );
   const handleToggleRegularFee = useMemo(
-    () => createToggleRegularFeeHandler({ setFormData }),
+    () =>
+      createToggleRegularFeeHandler({
+        setFormData,
+        defaultCycleId: clubFeeCycles[0]?.id ?? '',
+      }),
     [setFormData]
   );
   const handleSelectFeeCycle = useMemo(
-    () => createSelectRegularFeeCycleHandler({ setFormData }),
+    () => (cycleId) => () => {
+      setFormData((prev) => ({
+        ...prev,
+        regularFeeCycle: cycleId,
+      }));
+    },
     [setFormData]
   );
 
@@ -71,9 +101,125 @@ export default function ClubRegisterScreen() {
         setIsSubmitting,
         defaultErrors: defaultClubRegisterErrors,
         router,
+        successPath: '/app',
+        successParams: { toast: 'club_registered' },
       }),
     [formData, setErrors, setIsSubmitting, router]
   );
+
+  const handleSidoSelect = useMemo(
+    () =>
+      createSidoSelectHandler({
+        setSelectedSidoCode,
+        setSelectedGunguCodes,
+        setErrors,
+      }),
+    [setSelectedSidoCode, setSelectedGunguCodes, setErrors]
+  );
+  const handleToggleGungu = useMemo(
+    () =>
+      createToggleGunguHandler({
+        setSelectedGunguCodes,
+        setErrors,
+      }),
+    [setSelectedGunguCodes, setErrors]
+  );
+  const handleRegisterPress = useMemo(
+    () =>
+      createRegisterPressHandler({
+        selectedGunguCodes,
+        setErrors,
+        handleRegister,
+      }),
+    [selectedGunguCodes, setErrors, handleRegister]
+  );
+
+  const selectedSidoName = useMemo(() => {
+    const match = sidoOptions.find((option) => String(option.code) === String(selectedSidoCode));
+    return match?.name || '';
+  }, [sidoOptions, selectedSidoCode]);
+
+  useEffect(() => {
+    setFormData((prev) => ({
+      ...prev,
+      sidoCode: selectedSidoCode,
+      gunguCodes: selectedGunguCodes,
+    }));
+  }, [selectedSidoCode, selectedGunguCodes, setFormData]);
+
+  useEffect(() => {
+    let isActive = true;
+
+    const fetchSidoOptions = async () => {
+      try {
+        setIsSidoLoading(true);
+        setRegionFetchError('');
+        const response = await regionApi.getSidoList();
+        const list = extractList(response);
+        if (isActive) {
+          setSidoOptions(list);
+        }
+      } catch (error) {
+        console.error('시도 목록 조회 실패:', error);
+        if (isActive) {
+          setRegionFetchError(error?.message || '시/도 목록을 불러오지 못했습니다.');
+          setSidoOptions([]);
+        }
+      } finally {
+        if (isActive) {
+          setIsSidoLoading(false);
+        }
+      }
+    };
+
+    fetchSidoOptions();
+
+    return () => {
+      isActive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let isActive = true;
+
+    if (!selectedSidoCode) {
+      setGunguOptions([]);
+      setSelectedGunguCodes([]);
+      return () => {
+        isActive = false;
+      };
+    }
+
+    const fetchGunguOptions = async () => {
+      try {
+        setIsGunguLoading(true);
+        setRegionFetchError('');
+        const response = await regionApi.getGunguList(selectedSidoCode);
+        const list = extractList(response);
+        if (isActive) {
+          setGunguOptions(list);
+          setSelectedGunguCodes([]);
+        }
+      } catch (error) {
+        console.error('시군구 목록 조회 실패:', error);
+        if (isActive) {
+          setRegionFetchError(error?.message || '시/군/구 목록을 불러오지 못했습니다.');
+          setGunguOptions([]);
+          setSelectedGunguCodes([]);
+        }
+      } finally {
+        if (isActive) {
+          setIsGunguLoading(false);
+        }
+      }
+    };
+
+    fetchGunguOptions();
+
+    return () => {
+      isActive = false;
+    };
+  }, [selectedSidoCode]);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -89,22 +235,27 @@ export default function ClubRegisterScreen() {
               value={formData.name}
               onChangeText={handleChange('name')}
               placeholder="클럽명을 입력하세요"
-              style={styles.input}
+              style={[
+                styles.input,
+                errors.name && styles.inputError,
+              ]}
               placeholderTextColor={colors.neutral[400]}
-              error={errors.name}
             />
+            {errors.name ? (
+              <Text style={styles.errorText}>{errors.name}</Text>
+            ) : null}
           </View>
 
           <View style={styles.fieldGroup}>
-            <Text style={styles.label}>클럽 타입</Text>
-            <View style={styles.chipRow}>
-              {clubRegisterTypes.map((type) => (
-                <ChipOption
-                  key={type.id}
-                  label={type.label}
-                  selected={formData.type === type.id}
-                  onPress={handleChange('type')(type.id)}
-                  styles={styles}
+              <Text style={styles.label}>클럽 타입</Text>
+              <View style={styles.chipRow}>
+                {clubRegisterTypes.map((type) => (
+                  <SelectableChip
+                    key={type.id}
+                    label={type.label}
+                    selected={formData.type === type.id}
+                    onPress={() => handleChange('type')(type.id)}
+                    styles={styles}
                 />
               ))}
             </View>
@@ -122,41 +273,102 @@ export default function ClubRegisterScreen() {
             />
           </View>
 
-          <View style={styles.fieldGroupRow}>
-            <View style={styles.halfField}>
-              <Text style={styles.label}>예상 멤버 수</Text>
-              <TextInput
-                value={formData.memberCount}
-                onChangeText={handleChange('memberCount')}
-                placeholder="예: 20"
-                keyboardType="numeric"
-                style={styles.input}
-                placeholderTextColor={colors.neutral[400]}
-                error={errors.memberCount}
-              />
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>활동 지역 (시/도)</Text>
+            <View style={styles.selectBox}>
+              <Text style={styles.selectText}>
+                {selectedSidoName ||
+                  (isSidoLoading ? '시/도 목록을 불러오는 중...' : '시/도를 선택하세요')}
+              </Text>
+              <Text style={styles.selectArrow}>▼</Text>
+              <Picker
+                selectedValue={selectedSidoCode}
+                onValueChange={handleSidoSelect}
+                mode="dialog"
+                style={styles.hiddenPicker}
+                dropdownIconColor="transparent"
+                enabled={!isSidoLoading}
+              >
+                <Picker.Item label="시/도를 선택하세요" value="" />
+                {sidoOptions.map((option) => (
+                  <Picker.Item
+                    key={option.code}
+                    label={option.name}
+                    value={String(option.code)}
+                  />
+                ))}
+              </Picker>
             </View>
-            <View style={[styles.halfField, styles.halfFieldLast]}>
-              <Text style={styles.label}>지역</Text>
-              <TextInput
-                value={formData.location}
-                onChangeText={handleChange('location')}
-                placeholder="예: 서울/경기"
-                style={styles.input}
-                placeholderTextColor={colors.neutral[400]}
-              />
-            </View>
+            {regionFetchError ? (
+              <Text style={styles.errorText}>{regionFetchError}</Text>
+            ) : null}
+          </View>
+
+          <Text style={styles.label}>시/군/구 선택</Text>
+          <View style={[styles.input, styles.textArea]}>
+            {isGunguLoading ? (
+              <View style={styles.loadingRow}>
+                <ActivityIndicator size="small" color={colors.primary[600]} />
+                <Text style={styles.helperText}>시/군/구 목록을 불러오는 중...</Text>
+              </View>
+            ) : selectedSidoCode ? (
+              gunguOptions.length > 0 ? (
+                <View style={styles.chipRow}>
+                  {gunguOptions.map((option) => (
+                    <SelectableChip
+                      key={option.code}
+                      label={option.name}
+                      selected={selectedGunguCodes.includes(String(option.code))}
+                      onPress={() => handleToggleGungu(option.code)}
+                      styles={styles}
+                    />
+                  ))}
+                </View>
+              ) : (
+                <Text style={styles.helperText}>선택한 시/도에 시/군/구가 없습니다.</Text>
+              )
+            ) : (
+              <Text style={styles.helperText}>시/도를 먼저 선택해주세요.</Text>
+            )}
+            {errors.gungu_codes ? (
+              <Text style={styles.errorText}>{errors.gungu_codes}</Text>
+            ) : null}
+
+          </View>
+          <Text style={styles.helperText}>
+            <FontAwesome5 name="info-circle" size={10} color={colors.neutral[500]} />
+            최소 1개, 최대 4개의 지역을 선택해주세요</Text>
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>예상 멤버 수</Text>
+            <TextInput
+              value={formData.memberCount}
+              onChangeText={handleChange('memberCount')}
+              placeholder="예: 20"
+              keyboardType="numeric"
+              style={styles.input}
+              placeholderTextColor={colors.neutral[400]}
+              error={errors.memberCount}
+            />
           </View>
 
           <View style={styles.fieldGroup}>
             <Text style={styles.label}>대표 연락처</Text>
             <TextInput
               value={formData.contact}
-              onChangeText={handleChange('contact')}
+              onChangeText={handleContactChange}
               placeholder="01012345678"
               keyboardType="numeric"
-              style={styles.input}
+              style={[
+                styles.input,
+                errors.contact && styles.inputError,
+              ]}
               placeholderTextColor={colors.neutral[400]}
+              maxLength={11}
             />
+            {errors.contact ? (
+              <Text style={styles.errorText}>{errors.contact}</Text>
+            ) : null}
           </View>
 
           <View style={styles.fieldGroup}>
@@ -207,7 +419,7 @@ export default function ClubRegisterScreen() {
                 <Text style={styles.label}>회비 주기</Text>
                 <View style={styles.chipRow}>
                   {clubFeeCycles.map((cycle) => (
-                    <ChipOption
+                    <SelectableChip
                       key={cycle.id}
                       label={cycle.label}
                       selected={formData.regularFeeCycle === cycle.id}
@@ -233,27 +445,14 @@ export default function ClubRegisterScreen() {
           )}
         </Card>
 
-        <Card style={styles.card}>
-          <Text style={styles.sectionTitle}>첨부 파일</Text>
-          <Text style={styles.sectionSubtitle}>클럽 소개서, 규정 등을 첨부하세요.</Text>
-          <Pressable style={styles.uploadBox}>
-            <FontAwesome5 name="file-alt" size={18} color={colors.neutral[500]} />
-            <View style={styles.uploadTextWrap}>
-              <Text style={styles.uploadTitle}>파일 선택</Text>
-              <Text style={styles.uploadSubtitle}>{formData.attachment}</Text>
-            </View>
-          </Pressable>
-        </Card>
-
         <Button
           variant="primary"
           size="lg"
-          onPress={handleRegister}
+          onPress={handleRegisterPress}
           disabled={isSubmitting}
         >
           클럽 등록 신청
         </Button>
-        <Text style={styles.noticeText}>등록 후 관리자의 승인이 필요합니다.</Text>
       </ScrollView>
     </SafeAreaView>
   );
@@ -262,67 +461,27 @@ export default function ClubRegisterScreen() {
 const styles = StyleSheet.create({
   safeArea: base.safeAreaNeutral,
   container: base.containerLg,
-  card: {
-    marginBottom: tokens.spacing.md,
-  },
+  card: base.formScreenCard,
   sectionTitle: base.sectionTitle,
-  sectionSubtitle: { ...base.sectionSubtitle, marginTop: tokens.spacing.xxs, marginBottom: tokens.spacing.sm2 },
+  sectionSubtitle: base.formScreenSectionSubtitle,
   sectionRow: base.rowBetween,
-  fieldGroup: {
-    marginBottom: tokens.spacing.sm2,
-  },
+  fieldGroup: base.formFieldGroup,
   fieldGroupRow: {
     flexDirection: 'row',
     marginBottom: tokens.spacing.sm2,
   },
-  halfField: {
-    flex: 1,
-    marginRight: tokens.spacing.sm2,
-  },
-  halfFieldLast: {
-    marginRight: 0,
-  },
+  halfField: base.formScreenHalfField,
+  halfFieldLast: base.formScreenHalfFieldLast,
   label: base.labelSm,
-  input: {
-    borderWidth: 1,
-    borderColor: colors.neutral[300],
-    borderRadius: tokens.radius.base,
-    paddingHorizontal: tokens.padding.sm,
-    paddingVertical: tokens.padding.base,
-    fontSize: tokens.font.base,
-    color: colors.neutral[900],
-    backgroundColor: colors.white,
-  },
-  textArea: {
-    minHeight: 88,
-    textAlignVertical: 'top',
-  },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    marginTop: tokens.spacing.xxs,
-  },
-  chip: {
-    paddingHorizontal: tokens.padding.sm,
-    paddingVertical: tokens.padding.xs2,
-    borderRadius: tokens.radius.lg,
-    borderWidth: 1,
-    borderColor: colors.neutral[200],
-    marginRight: tokens.spacing.xs2,
-    marginBottom: tokens.spacing.xs2,
-  },
-  chipActive: {
-    backgroundColor: colors.primary[600],
-    borderColor: colors.primary[600],
-  },
-  chipText: {
-    fontSize: tokens.font.sm,
-    color: colors.neutral[600],
-    fontWeight: tokens.fontWeight.semibold,
-  },
-  chipTextActive: {
-    color: colors.white,
-  },
+  input: base.formInput,
+  inputError: base.formInputError,
+  errorText: base.formErrorText,
+  textArea: base.formTextArea,
+  chipRow: { ...base.chipRow, marginTop: tokens.spacing.xxs },
+  chip: base.chipBase,
+  chipActive: base.chipBaseActive,
+  chipText: base.chipBaseText,
+  chipTextActive: base.chipBaseTextActive,
   toggle: {
     paddingHorizontal: tokens.padding.baseLg,
     paddingVertical: tokens.padding.xs2,
@@ -337,6 +496,12 @@ const styles = StyleSheet.create({
     fontWeight: tokens.fontWeight.bold,
     fontSize: tokens.font.sm,
   },
+  selectBox: base.selectBox,
+  selectText: base.selectBoxText,
+  selectArrow: base.selectBoxArrow,
+  hiddenPicker: base.hiddenPicker,
+  helperText: base.formHelperText,
+  loadingRow: base.loadingRow,
   uploadBox: {
     flexDirection: 'row',
     alignItems: 'center',

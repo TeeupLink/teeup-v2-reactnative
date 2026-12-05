@@ -1,17 +1,20 @@
 import { FontAwesome5 } from '@expo/vector-icons';
 import { usePathname, useRouter } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useOptionalResponsiveMetrics } from '@/lib/layout/responsiveMetrics';
+import { iconSize } from '@/lib/layout/responsiveTokenHelpers';
+import { navigateWithCap } from '@/lib/navigation/cappedHistory';
 import { colors } from '@/styles/colors';
 import { tokens } from '@/styles/style';
 
 import { useAppLayout } from '../../context/AppLayoutContext';
-import { useAuth } from '../../context/AuthContext';
 const TAB_HEIGHT = 56;
 
 const isPathActive = (pathname, target) => {
-  if (target === '/') return pathname === '/';
+  if (target === '/app') return pathname === '/app';
   return pathname.startsWith(target);
 };
 
@@ -20,10 +23,16 @@ export default function BottomNavigationBar() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { toggleMenu } = useAppLayout();
-  const { isAuthenticated } = useAuth();
+  const [mounted, setMounted] = useState(false);
+  const metrics = useOptionalResponsiveMetrics();
+  const iconSz = useMemo(() => iconSize(18, metrics?.uiScale ?? 1, 16, 22), [metrics?.uiScale]);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const handleNavigate = (path) => {
-    router.push(path);
+    navigateWithCap(router, path);
   };
 
   const isMyActive = pathname.startsWith('/mypage') || pathname.startsWith('/login');
@@ -31,31 +40,35 @@ export default function BottomNavigationBar() {
   return (
     <View style={[styles.container, { paddingBottom: insets.bottom }]}>
       <View style={styles.row}>
-        <Pressable onPress={toggleMenu} style={styles.item}>
-          <FontAwesome5 name="th-large" size={18} color={colors.neutral[500]} />
+        <Pressable onPress={toggleMenu} style={styles.item} hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}>
+          {mounted ? <FontAwesome5 name="th-large" size={iconSz} color={colors.neutral[500]} /> : null}
           <Text style={styles.label}>전체</Text>
         </Pressable>
-        <Pressable onPress={() => handleNavigate('/')} style={styles.item}>
-          <FontAwesome5
-            name="home"
-            size={18}
-            color={isPathActive(pathname, '/') ? colors.primary[600] : colors.neutral[500]}
-          />
+        <Pressable onPress={() => handleNavigate('/app')} style={styles.item} hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}>
+          {mounted ? (
+            <FontAwesome5
+              name="home"
+              size={iconSz}
+              color={isPathActive(pathname, '/app') ? colors.primary[600] : colors.neutral[500]}
+            />
+          ) : null}
           <Text
             style={[
               styles.label,
-              isPathActive(pathname, '/') && styles.activeLabel,
+              isPathActive(pathname, '/app') && styles.activeLabel,
             ]}
           >
             홈
           </Text>
         </Pressable>
-        <Pressable onPress={() => handleNavigate('/clubs')} style={styles.item}>
-          <FontAwesome5
-            name="users"
-            size={18}
-            color={isPathActive(pathname, '/clubs') ? colors.primary[600] : colors.neutral[500]}
-          />
+        <Pressable onPress={() => handleNavigate('/clubs')} style={styles.item} hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}>
+          {mounted ? (
+            <FontAwesome5
+              name="users"
+              size={iconSz}
+              color={isPathActive(pathname, '/clubs') ? colors.primary[600] : colors.neutral[500]}
+            />
+          ) : null}
           <Text
             style={[
               styles.label,
@@ -65,12 +78,14 @@ export default function BottomNavigationBar() {
             클럽
           </Text>
         </Pressable>
-        <Pressable onPress={() => handleNavigate('/meetings')} style={styles.item}>
-          <FontAwesome5
-            name="calendar-alt"
-            size={18}
-            color={isPathActive(pathname, '/meetings') ? colors.primary[600] : colors.neutral[500]}
-          />
+        <Pressable onPress={() => handleNavigate('/meetings')} style={styles.item} hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}>
+          {mounted ? (
+            <FontAwesome5
+              name="calendar-alt"
+              size={iconSz}
+              color={isPathActive(pathname, '/meetings') ? colors.primary[600] : colors.neutral[500]}
+            />
+          ) : null}
           <Text
             style={[
               styles.label,
@@ -80,12 +95,14 @@ export default function BottomNavigationBar() {
             모임
           </Text>
         </Pressable>
-        <Pressable onPress={() => handleNavigate(isAuthenticated ? '/mypage' : '/login')} style={styles.item}>
-          <FontAwesome5
-            name="user"
-            size={18}
-            color={isMyActive ? colors.primary[600] : colors.neutral[500]}
-          />
+        <Pressable onPress={() => handleNavigate('/mypage')} style={styles.item} hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}>
+          {mounted ? (
+            <FontAwesome5
+              name="user"
+              size={iconSz}
+              color={isMyActive ? colors.primary[600] : colors.neutral[500]}
+            />
+          ) : null}
           <Text
             style={[
               styles.label,

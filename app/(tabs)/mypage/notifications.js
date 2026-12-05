@@ -1,41 +1,39 @@
 import { FontAwesome5 } from '@expo/vector-icons';
 import { Picker } from '@react-native-picker/picker';
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import {
-    ActivityIndicator,
-    Alert,
-    Modal,
-    Pressable,
-    ScrollView, StyleSheet, Text,
-    View
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  ScrollView, StyleSheet, Text,
+  View
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
+import AppToast from '@/components/ui/AppToast';
+import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
+import Modal from '@/components/ui/Modal';
 import { notificationsApi } from '@/lib/api/api';
 import {
-    createBulkDeleteHandler,
-    createBulkReadHandler,
-    createClearDeleteTargetHandler,
-    createConfirmDeleteHandler,
-    createDeleteNotificationHandler,
-    createDeleteTargetHandler,
-    createFilterPressHandler,
-    createLoadNotificationsHandler,
-    createMarkAllAsReadHandler,
-    createMarkAsReadHandler,
-    createOpenNotificationHandler,
-    createOpenNotificationPressHandler,
-    createSelectAllHandler,
-    createToggleSelectHandler,
-    createToggleSelectPressHandler,
+  createBulkDeleteHandler,
+  createBulkReadHandler,
+  createConfirmDeleteHandler,
+  createDeleteNotificationHandler,
+  createLoadNotificationsHandler,
+  createMarkAllAsReadHandler,
+  createMarkAsReadHandler,
+  createOpenNotificationHandler,
+  createSelectAllHandler,
+  createToggleSelectHandler,
 } from '@/lib/handler/mypage';
 import {
-    formatNotificationDate,
-    getNotificationIcon,
-    isUnreadNotification,
-    notificationTypeLabels,
-    pickData,
+  formatNotificationDate,
+  getNotificationIcon,
+  isUnreadNotification,
+  notificationTypeLabels,
+  pickData,
 } from '@/lib/util/mypageUtils';
 import { colors } from '@/styles/colors';
 import { base, tokens } from '@/styles/style';
@@ -44,6 +42,8 @@ import { base, tokens } from '@/styles/style';
 
 export default function NotificationsTab() {
   const router = useRouter();
+  const pathname = usePathname();
+  const safeAreaEdges = pathname === '/mypage/notifications' ? ['top'] : [];
 
   const [filter, setFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
@@ -113,7 +113,9 @@ export default function NotificationsTab() {
   );
 
   const handleToggleSelect = useMemo(
-    () => createToggleSelectPressHandler({ onToggle: toggleSelect }),
+    () => (id) => () => {
+      toggleSelect(id);
+    },
     [toggleSelect]
   );
 
@@ -143,22 +145,30 @@ export default function NotificationsTab() {
   );
 
   const handleOpenNotification = useMemo(
-    () => createOpenNotificationPressHandler({ onOpen: openNotification }),
+    () => (notification) => () => {
+      openNotification(notification);
+    },
     [openNotification]
   );
 
   const handleFilterPress = useMemo(
-    () => createFilterPressHandler({ setFilter }),
+    () => (nextFilter) => () => {
+      setFilter(nextFilter);
+    },
     [setFilter]
   );
 
   const handleDeleteTarget = useMemo(
-    () => createDeleteTargetHandler({ setDeleteTarget }),
+    () => (id) => () => {
+      setDeleteTarget(id);
+    },
     [setDeleteTarget]
   );
 
   const clearDeleteTarget = useMemo(
-    () => createClearDeleteTargetHandler({ setDeleteTarget }),
+    () => () => {
+      setDeleteTarget(null);
+    },
     [setDeleteTarget]
   );
 
@@ -169,25 +179,30 @@ export default function NotificationsTab() {
 
   if (loading) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color={colors.primary[600]} />
-        <Text style={styles.centerText}>알림을 불러오는 중...</Text>
-      </View>
+      <SafeAreaView style={styles.safeArea} edges={safeAreaEdges}>
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color={colors.primary[600]} />
+          <Text style={styles.centerText}>알림을 불러오는 중...</Text>
+        </View>
+      </SafeAreaView>
     );
   }
 
   if (error) {
     return (
-      <Card style={styles.errorCard}>
-        <FontAwesome5 name="times" size={36} color={colors.error[600]} />
-        <Text style={styles.errorTitle}>알림을 불러올 수 없습니다</Text>
-      </Card>
+      <SafeAreaView style={styles.safeArea} edges={safeAreaEdges}>
+        <Card style={styles.errorCard}>
+          <FontAwesome5 name="times" size={36} color={colors.error[600]} />
+          <Text style={styles.errorTitle}>알림을 불러올 수 없습니다</Text>
+        </Card>
+      </SafeAreaView>
     );
   }
 
   return (
-    <View style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={{ padding: tokens.padding.md }}>
+    <SafeAreaView style={styles.safeArea} edges={safeAreaEdges}>
+      <View style={styles.root}>
+        <ScrollView contentContainerStyle={styles.container}>
         <Card style={styles.filterCard}>
           <ScrollView
             horizontal
@@ -243,18 +258,18 @@ export default function NotificationsTab() {
           <View style={styles.actionRow}>
             {selected.length > 0 && (
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                <Pressable style={styles.bulkRead} onPress={bulkRead}>
+                <Button style={styles.bulkRead} onPress={bulkRead}>
                   <Text style={styles.bulkTextBlue}>읽음 처리</Text>
-                </Pressable>
-                <Pressable style={styles.bulkDelete} onPress={bulkDelete}>
+                </Button>
+                <Button style={styles.bulkDelete} onPress={bulkDelete}>
                   <Text style={styles.bulkTextRed}>삭제</Text>
-                </Pressable>
+                </Button>
               </View>
             )}
 
-            <Pressable style={styles.markAllBtn} onPress={markAllAsRead}>
+            <Button style={styles.markAllBtn} onPress={markAllAsRead}>
               <Text style={styles.markAllText}>전체 읽음</Text>
-            </Pressable>
+            </Button>
           </View>
 
           {notifications.length > 0 && (
@@ -271,12 +286,12 @@ export default function NotificationsTab() {
 
         {selected.length > 0 && (
           <View style={styles.bulkRow}>
-            <Pressable style={styles.bulkBtnBlue} onPress={bulkRead}>
+            <Button style={styles.bulkBtnBlue} onPress={bulkRead}>
               <Text style={styles.bulkText}>읽음 처리</Text>
-            </Pressable>
-            <Pressable style={styles.bulkBtnRed} onPress={bulkDelete}>
+            </Button>
+            <Button style={styles.bulkBtnRed} onPress={bulkDelete}>
               <Text style={styles.bulkText}>삭제</Text>
-            </Pressable>
+            </Button>
           </View>
         )}
 
@@ -324,43 +339,46 @@ export default function NotificationsTab() {
             );
           })
         )}
-      </ScrollView>
+        </ScrollView>
 
-      <Modal visible={!!deleteTarget} transparent>
-        <View style={styles.modalBg}>
-          <View style={styles.modalBox}>
-            <Text style={styles.modalTitle}>알림 삭제</Text>
-            <Text style={{ marginBottom: tokens.spacing.md }}>이 알림을 삭제하시겠습니까?</Text>
-            <View style={{ flexDirection: 'row', gap: 12 }}>
-              <Pressable style={styles.modalBtn} onPress={clearDeleteTarget}>
+        <Modal
+          maxContentWidth={tokens.layout.notificationsModalMaxPreferred}
+          visible={!!deleteTarget}
+          title="알림 삭제"
+          onClose={clearDeleteTarget}
+          containerStyle={styles.modalBox}
+          backdropStyle={styles.modalBg}
+          footer={(
+            <View style={styles.modalButtonRow}>
+              <Button style={styles.modalBtn} variant="outline" onPress={clearDeleteTarget}>
                 <Text>취소</Text>
-              </Pressable>
-              <Pressable
+              </Button>
+              <Button
                 style={[styles.modalBtn, { backgroundColor: colors.error[600] }]}
                 onPress={confirmDelete}
               >
                 <Text style={{ color: 'white' }}>삭제</Text>
-              </Pressable>
+              </Button>
             </View>
-          </View>
-        </View>
-      </Modal>
-
-      {toast && (
-        <View
-          style={[styles.toast, toast.tone === 'success' ? styles.toastSuccess : styles.toastError]}
+          )}
         >
-          <Text style={{ color: 'white', fontWeight: tokens.fontWeight.extrabold }}>
-            {toast.msg}
-          </Text>
-        </View>
-      )}
-    </View>
+          <Text style={styles.modalMessage}>이 알림을 삭제하시겠습니까?</Text>
+        </Modal>
+
+        <AppToast
+          toast={toast ? { tone: toast.tone, message: toast.message } : null}
+          onClose={() => setToast(null)}
+        />
+      </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  safeArea: base.tabScreenSafeArea,
+  root: { flex: 1 },
+  container: base.container,
+  center: base.stateCenter,
   centerText: { marginTop: tokens.spacing.xs2, color: colors.neutral[600] },
 
   filterBtnActive: {
@@ -406,23 +424,12 @@ const styles = StyleSheet.create({
   },
 
   modalBg: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   modalBox: {
-    backgroundColor: 'white',
-    padding: tokens.padding.lg,
-    borderRadius: tokens.radius.baseLg,
-    width: '80%',
+    width: '100%',
   },
-  modalTitle: {
-    fontSize: tokens.font.title,
-    fontWeight: tokens.fontWeight.black,
-    marginBottom: tokens.spacing.sm,
-  },
-
+  modalMessage: { marginBottom: tokens.spacing.md },
+  modalButtonRow: { flexDirection: 'row', gap: 12 },
   modalBtn: {
     flex: 1,
     padding: tokens.padding.sm,
@@ -430,16 +437,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.neutral[200],
     alignItems: 'center',
   },
-
-  toast: {
-    position: 'absolute',
-    top: 40,
-    right: 20,
-    padding: tokens.padding.sm,
-    borderRadius: tokens.radius.md,
-  },
-  toastSuccess: { backgroundColor: colors.emerald[600] },
-  toastError: { backgroundColor: colors.red[600] },
 
   errorCard: { alignItems: 'center', padding: tokens.padding.xxl },
   errorTitle: {
@@ -449,21 +446,6 @@ const styles = StyleSheet.create({
   },
   filterCard: {
     marginBottom: tokens.spacing.sm2,
-  },
-
-  select: {
-    paddingHorizontal: tokens.padding.sm,
-    paddingVertical: tokens.padding.base,
-    borderRadius: tokens.radius.base,
-    borderWidth: 1,
-    borderColor: colors.neutral[300],
-    backgroundColor: colors.white,
-    marginRight: tokens.spacing.xs2,
-  },
-  selectText: {
-    fontSize: tokens.font.sm,
-    fontWeight: tokens.fontWeight.bold,
-    color: colors.neutral[700],
   },
 
   actionRow: { ...base.rowBetween, marginTop: tokens.spacing.sm },
@@ -522,27 +504,6 @@ const styles = StyleSheet.create({
     color: colors.neutral[600],
     fontWeight: tokens.fontWeight.semibold,
   },
-  pickerWrapper: {
-    borderWidth: 1,
-    borderColor: colors.neutral[300],
-    borderRadius: tokens.radius.base,
-    backgroundColor: colors.white,
-    marginRight: tokens.spacing.xs2,
-    overflow: 'hidden',
-    minWidth: 160,
-    height: 42,
-    justifyContent: 'center',
-  },
-  selectBox: {
-    borderWidth: 1,
-    borderColor: colors.zinc[300],
-    borderRadius: tokens.radius.md,
-    backgroundColor: colors.white,
-    paddingHorizontal: tokens.padding.baseLg,
-    paddingVertical: tokens.padding.hairline,
-    minWidth: 160,
-    justifyContent: 'center',
-  },
   filterBtn: {
     paddingHorizontal: tokens.padding.baseLg,
     marginRight: tokens.spacing.xs2,
@@ -555,14 +516,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexDirection: 'row',
   },
-  hiddenPicker: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    opacity: 0,
-  },
+  hiddenPicker: base.hiddenPicker,
   arrow: {
     marginLeft: tokens.spacing.xs,
     fontSize: tokens.font.sm,

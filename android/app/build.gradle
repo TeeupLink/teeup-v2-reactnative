@@ -3,6 +3,10 @@ apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 
 def projectRoot = rootDir.getAbsoluteFile().getParentFile().getAbsolutePath()
+def uploadStoreFile = new File(projectRoot, "credentials/teeup-upload.jks")
+def uploadStorePassword = System.getenv("ANDROID_UPLOAD_STORE_PASSWORD")
+def uploadKeyAlias = System.getenv("ANDROID_UPLOAD_KEY_ALIAS")
+def uploadKeyPassword = System.getenv("ANDROID_UPLOAD_KEY_PASSWORD")
 
 /**
  * This is the configuration block to customize your React Native Android app.
@@ -80,12 +84,6 @@ def enableMinifyInReleaseBuilds = (findProperty('android.enableMinifyInReleaseBu
  * this variant is about 6MiB larger per architecture than default.
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
-def reactNativeArchitectures = (findProperty('reactNativeArchitectures') ?: "armeabi-v7a,arm64-v8a,x86,x86_64")
-        .split(",")
-        .collect { it.trim() }
-        .findAll { it }
-def enableAbiSplits = (findProperty('android.enableAbiSplits') ?: "false").toBoolean()
-def enableUniversalApk = (findProperty('android.enableUniversalApk') ?: "false").toBoolean()
 
 android {
     ndkVersion rootProject.ext.ndkVersion
@@ -98,21 +96,10 @@ android {
         applicationId 'com.pixencrew.teeup'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0.0"
-        manifestPlaceholders = [
-            appAuthRedirectScheme: "com.googleusercontent.apps.791884628850-gkqbgna2cn1ari12jielsttrsqvjrkm8"
-        ]
+        versionCode 7
+        versionName "1.0.3"
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
-    }
-    splits {
-        abi {
-            enable enableAbiSplits
-            reset()
-            include(*reactNativeArchitectures)
-            universalApk enableUniversalApk
-        }
     }
     signingConfigs {
         debug {
@@ -120,6 +107,12 @@ android {
             storePassword 'android'
             keyAlias 'androiddebugkey'
             keyPassword 'android'
+        }
+        release {
+            storeFile uploadStoreFile
+            storePassword uploadStorePassword
+            keyAlias uploadKeyAlias
+            keyPassword uploadKeyPassword
         }
     }
     buildTypes {
@@ -129,13 +122,20 @@ android {
         release {
             // Caution! In production, you need to generate your own keystore file.
             // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.release
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
             def enablePngCrunchInRelease = findProperty('android.enablePngCrunchInReleaseBuilds') ?: 'true'
             crunchPngs enablePngCrunchInRelease.toBoolean()
+            // 네이티브(.so) 크래시를 Play Console 에서 사람이 읽을 수 있게 심볼을 담는다.
+            // New Architecture 를 쓰므로 네이티브 프레임이 많고, 심볼이 없으면
+            // 스택에 주소값만 남는다. 사용자 다운로드 크기는 늘지 않는다 -
+            // 심볼은 AAB 에만 실려 Play 가 따로 보관한다.
+            ndk {
+                debugSymbolLevel 'SYMBOL_TABLE'
+            }
         }
     }
     packagingOptions {
@@ -197,3 +197,5 @@ dependencies {
         implementation jscFlavor
     }
 }
+
+apply plugin: 'com.google.gms.google-services'

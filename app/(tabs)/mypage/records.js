@@ -1,5 +1,5 @@
 import { FontAwesome5 } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import {
     ActivityIndicator,
@@ -8,26 +8,25 @@ import {
     ScrollView, StyleSheet, Text,
     View
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import ComingSoonModal from '@/components/mypage/ComingSoonModal';
+import HoleScoreTableModal from '@/components/mypage/HoleScoreTableModal';
 import RecordMeetingCard from '@/components/mypage/RecordMeetingCard';
 import RoundingStatsCard from '@/components/mypage/RoundingStatsCard';
 import SimpleScoreInputModal from '@/components/mypage/SimpleScoreInputModal';
 import Card from '@/components/ui/Card';
+import PaginationNav from '@/components/ui/PaginationNav';
 import { mypageApi } from '@/lib/api/api';
 import {
-    createCloseComingSoonHandler,
     createCloseScoreModalHandler,
     createFetchHandicapHandler,
     createFetchMeetingsHandler,
     createFetchStatsHandler,
     createGoToDetailHandler,
     createNextPageHandler,
-    createOpenComingSoonHandler,
     createOpenScoreModalHandler,
     createPrevPageHandler,
     createScoreStatusHandler,
-    createScoreStatusPressHandler,
     createScoreSuccessHandler,
 } from '@/lib/handler/mypage';
 import { getRecordErrorMessage, pickData } from '@/lib/util/mypageUtils';
@@ -38,6 +37,8 @@ import { base, tokens } from '@/styles/style';
 
 export default function RecordsTab() {
   const router = useRouter();
+  const pathname = usePathname();
+  const safeAreaEdges = pathname === '/mypage/records' ? ['top'] : [];
 
   const [scoreStatus, setScoreStatus] = useState('all');
   const [page, setPage] = useState(1);
@@ -55,7 +56,7 @@ export default function RecordsTab() {
   const [currentHandicap, setCurrentHandicap] = useState(null);
 
   const [showScoreModal, setShowScoreModal] = useState(false);
-  const [showComingSoonModal, setShowComingSoonModal] = useState(false);
+  const [showHoleScoreModal, setShowHoleScoreModal] = useState(false);
   const [selectedMeeting, setSelectedMeeting] = useState(null);
   const [selectedParticipantId, setSelectedParticipantId] = useState(null);
 
@@ -126,7 +127,9 @@ export default function RecordsTab() {
     [setScoreStatus, setPage]
   );
   const handleScoreStatusPress = useMemo(
-    () => createScoreStatusPressHandler({ onSelect: handleScoreStatusSelect }),
+    () => (status) => () => {
+      handleScoreStatusSelect(status);
+    },
     [handleScoreStatusSelect]
   );
   const handlePrevPage = useMemo(
@@ -146,13 +149,14 @@ export default function RecordsTab() {
       }),
     [setShowScoreModal, setSelectedMeeting, setSelectedParticipantId]
   );
-  const handleOpenComingSoon = useMemo(
-    () => createOpenComingSoonHandler({ setShowComingSoonModal }),
-    [setShowComingSoonModal]
-  );
-  const handleCloseComingSoon = useMemo(
-    () => createCloseComingSoonHandler({ setShowComingSoonModal }),
-    [setShowComingSoonModal]
+  const handleCloseHoleScoreModal = useMemo(
+    () =>
+      createCloseScoreModalHandler({
+        setShowScoreModal: setShowHoleScoreModal,
+        setSelectedMeeting,
+        setSelectedParticipantId,
+      }),
+    [setShowHoleScoreModal, setSelectedMeeting, setSelectedParticipantId]
   );
   const handleOpenScoreModal = useMemo(
     () =>
@@ -166,6 +170,19 @@ export default function RecordsTab() {
         alert: Alert.alert,
       }),
     [setSelectedParticipantId, setSelectedMeeting, setShowScoreModal]
+  );
+  const handleOpenHoleScoreModal = useMemo(
+    () =>
+      createOpenScoreModalHandler({
+        fetchRoundParticipants: mypageApi.fetchRoundParticipants,
+        fetchMyProfile: mypageApi.fetchMyProfile,
+        pickData,
+        setSelectedParticipantId,
+        setSelectedMeeting,
+        setShowScoreModal: setShowHoleScoreModal,
+        alert: Alert.alert,
+      }),
+    [setSelectedParticipantId, setSelectedMeeting, setShowHoleScoreModal]
   );
   const handleScoreSuccess = useMemo(
     () =>
@@ -186,6 +203,25 @@ export default function RecordsTab() {
       fetchHandicap,
     ]
   );
+  const handleHoleScoreSuccess = useMemo(
+    () =>
+      createScoreSuccessHandler({
+        setShowScoreModal: setShowHoleScoreModal,
+        setSelectedMeeting,
+        setSelectedParticipantId,
+        fetchMeetings,
+        fetchStats,
+        fetchHandicap,
+      }),
+    [
+      setShowHoleScoreModal,
+      setSelectedMeeting,
+      setSelectedParticipantId,
+      fetchMeetings,
+      fetchStats,
+      fetchHandicap,
+    ]
+  );
   const handleGoToDetail = useMemo(
     () => createGoToDetailHandler({ router }),
     [router]
@@ -193,19 +229,19 @@ export default function RecordsTab() {
 
   if (loading && meetings.length === 0) {
     return (
-      <View style={styles.safeArea}>
+      <SafeAreaView style={styles.safeArea} edges={safeAreaEdges}>
         <View style={styles.centerBox}>
           <ActivityIndicator size="large" color={colors.primary[600]} />
           <Text style={styles.centerText}>로딩 중...</Text>
         </View>
-      </View>
+      </SafeAreaView>
     );
   }
 
   if (error) {
     const message = getRecordErrorMessage(error);
     return (
-      <View style={styles.safeArea}>
+      <SafeAreaView style={styles.safeArea} edges={safeAreaEdges}>
         <Card style={styles.errorCard}>
           <View style={{ alignItems: 'center', gap: 10 }}>
             <FontAwesome5 name="times" size={36} color={colors.error[600]} />
@@ -213,7 +249,7 @@ export default function RecordsTab() {
             <Text style={styles.errorSub}>{message}</Text>
           </View>
         </Card>
-      </View>
+      </SafeAreaView>
     );
   }
 
@@ -228,7 +264,7 @@ export default function RecordsTab() {
   const showEmpty = meetings.length === 0;
 
   return (
-    <View style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={safeAreaEdges}>
       <ScrollView contentContainerStyle={styles.container}>
         <RoundingStatsCard stats={stats} isLoading={statsLoading} error={statsError} />
 
@@ -319,10 +355,9 @@ export default function RecordsTab() {
                 <RecordMeetingCard
                   key={meeting.meeting_id}
                   meeting={meeting}
-                  currentHandicap={currentHandicap}
                   onOpenDetail={handleGoToDetail}
                   onOpenScore={handleOpenScoreModal}
-                  onOpenComingSoon={handleOpenComingSoon}
+                  onOpenHoleScore={handleOpenHoleScoreModal}
                   styles={styles}
                 />
               ))}
@@ -349,10 +384,9 @@ export default function RecordsTab() {
                   key={meeting.meeting_id}
                   meeting={meeting}
                   isCompleted
-                  currentHandicap={currentHandicap}
                   onOpenDetail={handleGoToDetail}
                   onOpenScore={handleOpenScoreModal}
-                  onOpenComingSoon={handleOpenComingSoon}
+                  onOpenHoleScore={handleOpenHoleScoreModal}
                   styles={styles}
                 />
               ))}
@@ -374,35 +408,21 @@ export default function RecordsTab() {
         )}
 
         {totalPages > 1 && (
-          <View style={styles.paginationRow}>
-            <Pressable
-              onPress={handlePrevPage}
-              disabled={page === 1}
-              style={({ pressed }) => [
-                styles.pageBtn,
-                page === 1 && styles.pageBtnDisabled,
-                pressed && { opacity: 0.9 },
-              ]}
-            >
-              <Text style={styles.pageBtnText}>이전</Text>
-            </Pressable>
-
-            <Text style={styles.paginationText}>
-              {page} / {totalPages}
-            </Text>
-
-            <Pressable
-              onPress={handleNextPage}
-              disabled={page === totalPages}
-              style={({ pressed }) => [
-                styles.pageBtn,
-                page === totalPages && styles.pageBtnDisabled,
-                pressed && { opacity: 0.9 },
-              ]}
-            >
-              <Text style={styles.pageBtnText}>다음</Text>
-            </Pressable>
-          </View>
+          <PaginationNav
+            mode="simple"
+            currentPage={page}
+            totalPages={totalPages}
+            onPrev={handlePrevPage}
+            onNext={handleNextPage}
+            styles={styles}
+            styleKeys={{
+              container: 'paginationRow',
+              navButton: 'pageBtn',
+              navButtonDisabled: 'pageBtnDisabled',
+              navText: 'pageBtnText',
+              summaryText: 'paginationText',
+            }}
+          />
         )}
 
         {loading && meetings.length > 0 && (
@@ -421,27 +441,36 @@ export default function RecordsTab() {
         currentHandicap={currentHandicap}
         onSuccess={handleScoreSuccess}
         shouldCompleteRounding={false}
+        initialGrossScore={
+          selectedMeeting?.has_score && selectedMeeting?.gross_score != null
+            ? selectedMeeting.gross_score
+            : null
+        }
       />
 
-      <ComingSoonModal
-        visible={showComingSoonModal}
-        onClose={handleCloseComingSoon}
+      <HoleScoreTableModal
+        visible={showHoleScoreModal}
+        onClose={handleCloseHoleScoreModal}
+        meetingId={selectedMeeting?.meeting_id}
+        participantId={selectedParticipantId}
+        holeCount={selectedMeeting?.hole_count}
+        simpleGrossScore={
+          selectedMeeting?.has_score && selectedMeeting?.gross_score != null
+            ? selectedMeeting.gross_score
+            : null
+        }
+        onSuccess={handleHoleScoreSuccess}
       />
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: base.safeAreaNeutral,
-  container: {
-    padding: tokens.padding.md,
-    paddingBottom: tokens.padding.xl2,
-  },
+  safeArea: base.tabScreenSafeArea,
+  container: base.container,
 
   centerBox: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    ...base.stateCenter,
     gap: 10,
     padding: tokens.padding.md,
   },
@@ -513,10 +542,8 @@ const styles = StyleSheet.create({
   },
 
   meetingBox: {
-    borderWidth: 1,
-    borderRadius: tokens.radius.lg,
+    ...base.tabCard,
     padding: tokens.padding.baseLg,
-    backgroundColor: colors.white,
   },
   meetingMissing: {
     borderColor: colors.error[200],
@@ -575,17 +602,12 @@ const styles = StyleSheet.create({
   },
 
   cardBtnRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: tokens.spacing.sm2,
+    ...base.tabCardFooterLine,
+    ...base.tabCardActionRow,
   },
   primaryBtn: {
-    flex: 1,
-    borderRadius: tokens.radius.md,
+    ...base.tabCardActionButton,
     backgroundColor: colors.primary[600],
-    paddingVertical: tokens.padding.base,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   primaryBtnText: {
     color: colors.white,
@@ -594,21 +616,16 @@ const styles = StyleSheet.create({
   },
   outlineBtn: {
     ...base.btnOutline,
-    flex: 1,
+    ...base.tabCardActionButton,
     borderWidth: 2,
     borderColor: colors.neutral[300],
-    paddingVertical: tokens.padding.base,
   },
   outlineBtnText: { ...base.btnOutlineText, fontWeight: tokens.fontWeight.extrabold },
   softPrimaryBtn: {
-    flex: 1,
-    borderRadius: tokens.radius.md,
+    ...base.tabCardActionButton,
     borderWidth: 2,
     borderColor: colors.primary[200],
     backgroundColor: colors.primary[50],
-    paddingVertical: tokens.padding.base,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   softPrimaryBtnText: {
     color: colors.primary[700],
@@ -629,46 +646,20 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 
-  paginationRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    marginTop: tokens.spacing.md2,
-  },
+  paginationRow: { ...base.paginationRow, gap: 10, marginTop: tokens.spacing.md2 },
   pageBtn: {
-    paddingHorizontal: tokens.padding.sm,
-    paddingVertical: tokens.padding.xs,
-    borderRadius: tokens.radius.base,
-    borderWidth: 1,
+    ...base.paginationNavButtonBordered,
     borderColor: colors.neutral[300],
-    backgroundColor: colors.white,
   },
-  pageBtnDisabled: {
-    opacity: 0.5,
-  },
-  pageBtnText: {
-    fontSize: tokens.font.sm,
-    fontWeight: tokens.fontWeight.bold,
-    color: colors.neutral[700],
-  },
+  pageBtnDisabled: base.paginationNavButtonDisabled,
+  pageBtnText: base.paginationNavText,
   paginationText: {
-    fontSize: tokens.font.sm,
-    color: colors.neutral[600],
+    ...base.paginationSummaryText,
     fontWeight: tokens.fontWeight.bold,
   },
 
-  stateRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: tokens.padding.baseLg,
-  },
-  stateText: {
-    fontSize: tokens.font.sm,
-    color: colors.neutral[600],
-  },
+  stateRow: { ...base.stateInlineRow, paddingVertical: tokens.padding.baseLg },
+  stateText: base.textSmMuted,
 
   errorCard: {
     margin: tokens.spacing.md,

@@ -9,10 +9,12 @@ import {
     TextInput,
     View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import Modal from '@/components/ui/Modal';
+import ScreenHeader from '@/components/ui/ScreenHeader';
 import { authApi } from '@/lib/api/api';
 import {
     createCloseWithdrawModalHandler,
@@ -73,7 +75,8 @@ export default function WithdrawScreen() {
   );
 
   return (
-    <View style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea}>
+      <ScreenHeader title="회원 탈퇴" />
       <ScrollView contentContainerStyle={styles.container}>
         <View style={styles.warningCard}>
           <View style={styles.warningHeader}>
@@ -110,7 +113,12 @@ export default function WithdrawScreen() {
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
         </Card>
 
-        <Button style={styles.withdrawButton} onPress={handleSubmit} color={colors.red[600]}>
+        <Button
+          style={styles.withdrawButton}
+          onPress={handleSubmit}
+          color={colors.red[600]}
+          disabled={!agreed || confirmText !== '회원탈퇴'}
+        >
           회원 탈퇴
         </Button>
         {resultMessage ? <Text style={styles.successText}>{resultMessage}</Text> : null}
@@ -145,13 +153,13 @@ export default function WithdrawScreen() {
         <Text style={styles.modalText}>회원 탈퇴 후에는 모든 데이터가 삭제됩니다.</Text>
         <Text style={styles.modalText}>정말로 탈퇴하시겠습니까?</Text>
       </Modal>
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: base.safeAreaNeutral,
-  container: base.containerLg,
+  safeArea: base.tabScreenSafeArea,
+  container: base.container,
   warningCard: {
     borderRadius: tokens.radius.lg,
     padding: tokens.padding.md,
@@ -207,19 +215,8 @@ const styles = StyleSheet.create({
     color: colors.neutral[700],
     marginBottom: tokens.spacing.xs2,
   },
-  input: {
-    borderWidth: 1,
-    borderColor: colors.neutral[300],
-    borderRadius: tokens.radius.base,
-    paddingHorizontal: tokens.padding.sm,
-    paddingVertical: tokens.padding.base,
-    fontSize: tokens.font.base,
-    color: colors.neutral[900],
-    backgroundColor: colors.white,
-  },
-  inputError: {
-    borderColor: colors.error[500],
-  },
+  input: base.formInput,
+  inputError: base.formInputError,
   errorText: { ...base.textSmError, marginTop: tokens.spacing.xs },
   successText: { ...base.textSmSuccess, marginTop: tokens.spacing.xs2, textAlign: 'center' },
   withdrawButton: {
@@ -240,5 +237,5 @@ const styles = StyleSheet.create({
     color: colors.neutral[700],
     marginBottom: tokens.spacing.xs2,
   },
-  required: { color: colors.red[500] },
+  required: base.formRequired,
 });

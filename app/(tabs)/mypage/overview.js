@@ -1,34 +1,34 @@
 
 import { FontAwesome5 } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import {
-    useEffect,
-    useMemo,
-    useState
+  useCallback,
+  useEffect,
+  useMemo,
+  useState
 } from 'react';
 import {
-    ActivityIndicator,
-    Pressable,
-    ScrollView, StyleSheet, Text,
-    View
+  ActivityIndicator,
+  Pressable,
+  ScrollView, StyleSheet, Text,
+  View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import AppFooter from '@/components/layout/AppFooter';
 import Card from '@/components/ui/Card';
+import { useAuth } from '@/context/AuthContext';
 import { mypageApi } from '@/lib/api/api';
 import {
-    createFetchClubsHandler,
-    createFetchProfileHandler,
-    createOpenClubDetailHandler,
-    createOpenClubsHandler,
+  createFetchClubsHandler,
+  createFetchProfileHandler,
 } from '@/lib/handler/mypage';
 import {
-    buildProfileInfoItems,
-    formatProfileDate,
-    getGenderLabel,
-    getHandicapDisplay,
-    getProfileInfoIconName,
+  buildProfileInfoItems,
+  formatProfileDate,
+  getAverageScoreDisplay,
+  getGenderLabel,
+  getHandicapDisplayInfo,
+  getProfileInfoIconName
 } from '@/lib/util/mypageUtils';
 import { extractData, extractList } from '@/lib/util/responseUtils';
 import { colors } from '@/styles/colors';
@@ -36,8 +36,11 @@ import { base, tokens } from '@/styles/style';
 
 export default function OverviewScreen() {
   const router = useRouter();
+  const pathname = usePathname();
+  const safeAreaEdges = pathname === '/mypage/overview' ? ['top'] : [];
+  const { logout } = useAuth();
   const [profile, setProfile] = useState(null);
-  const [handicapInfo, setHandicapInfo] = useState(null);
+  const [, setHandicapInfo] = useState(null);
   const [clubs, setClubs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -55,6 +58,15 @@ export default function OverviewScreen() {
       }),
     [setError, setHandicapInfo, setLoading, setProfile],
   );
+  const averageScoreDisplay = useMemo(
+    () => getAverageScoreDisplay(profile),
+    [profile]
+  );
+
+  const handicapDisplayInfo = useMemo(
+    () => getHandicapDisplayInfo(profile),
+    [profile]
+  );
 
   const fetchClubs = useMemo(
     () =>
@@ -71,33 +83,37 @@ export default function OverviewScreen() {
     fetchClubs();
   }, [fetchProfile, fetchClubs]);
 
-  const handicapDisplay = useMemo(() => {
-    return getHandicapDisplay(profile, handicapInfo);
-  }, [handicapInfo, profile]);
-
   const infoItems = useMemo(() => {
     return buildProfileInfoItems(profile, { formatProfileDate, getGenderLabel });
   }, [profile]);
 
   const handleOpenClubs = useMemo(
-    () => createOpenClubsHandler(router),
+    () => () => {
+      router.push('/clubs');
+    },
     [router],
   );
 
   const createOpenClub = useMemo(
-    () => (clubId) => createOpenClubDetailHandler(router, clubId),
+    () => (clubId) => () => {
+      router.push(`/clubs/${clubId}`);
+    },
     [router],
   );
 
+  const handleLogout = useCallback(async () => {
+    await logout();
+    router.replace('/');
+  }, [logout, router]);
+
   if (loading) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={styles.safeArea} edges={safeAreaEdges}>
         <ScrollView contentContainerStyle={styles.container}>
           <View style={styles.stateContainer}>
             <ActivityIndicator size="large" color={colors.primary[600]} />
             <Text style={styles.stateText}>로딩 중...</Text>
           </View>
-          <AppFooter />
         </ScrollView>
       </SafeAreaView>
     );
@@ -105,23 +121,23 @@ export default function OverviewScreen() {
 
   if (error) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={styles.safeArea} edges={safeAreaEdges}>
         <ScrollView contentContainerStyle={styles.container}>
           <View style={styles.stateContainer}>
             <FontAwesome5 name="info-circle" size={32} color={colors.error[500]} />
             <Text style={styles.errorText}>{error}</Text>
           </View>
-          <AppFooter />
         </ScrollView>
       </SafeAreaView>
     );
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      {/* 기본 정보 */}
-      <Card style={styles.card}>
-        <Text style={styles.cardTitle}>기본 정보</Text>
+    <SafeAreaView style={styles.safeArea} edges={safeAreaEdges}>
+      <ScrollView contentContainerStyle={styles.container}>
+        {/* 기본 정보 */}
+        <Card style={styles.card}>
+          <Text style={styles.cardTitle}>기본 정보</Text>
 
         {infoItems.map(item => (
           <View key={item.label} style={[styles.row]}>
@@ -144,33 +160,42 @@ export default function OverviewScreen() {
         <Text style={styles.cardTitle}>골프 정보</Text>
 
         {/* 평균 타수 */}
-        <View style={styles.row}>
-          <FontAwesome5 name="golf-ball" size={14} color={colors.neutral[500]} style={styles.icon} />
-          <View style={styles.rowContent}>
-            <Text style={styles.infoLabel}>평균 타수</Text>
-            <Text style={styles.infoValue}>
-              {profile?.average_score != null ? `${profile.average_score}타` : '-'}
-            </Text>
+        {averageScoreDisplay && (
+          <View style={styles.row}>
+            <FontAwesome5
+              name="golf-ball"
+              size={14}
+              color={colors.neutral[500]}
+              style={styles.icon}
+            />
+            <View style={styles.rowContent}>
+              <Text style={styles.infoLabel}>
+                {averageScoreDisplay.label}
+              </Text>
+              <Text style={styles.infoValue}>
+                {averageScoreDisplay.value}
+              </Text>
+            </View>
           </View>
-        </View>
-
-        {/* 핸디캡 */}
-        <View style={styles.row}>
-          <FontAwesome5
-            name="chart-line"
-            size={14}
-            color={colors.neutral[500]}
-            style={styles.icon}
-          />
-          <View style={styles.rowContent}>
-            <Text style={styles.infoLabel}>
-              {handicapDisplay.type === 'initial' ? '초기 핸디캡' : '핸디캡'}
-            </Text>
-            <Text style={styles.infoValue}>
-              {handicapDisplay.value}
-            </Text>
+        )}
+        {handicapDisplayInfo && (
+          <View style={styles.row}>
+            <FontAwesome5
+              name="chart-line"
+              size={14}
+              color={colors.neutral[500]}
+              style={styles.icon}
+            />
+            <View style={styles.rowContent}>
+              <Text style={styles.infoLabel}>
+                {handicapDisplayInfo.label}
+              </Text>
+              <Text style={styles.infoValue}>
+                {handicapDisplayInfo.value}
+              </Text>
+            </View>
           </View>
-        </View>
+        )}
 
       </Card>
 
@@ -218,14 +243,21 @@ export default function OverviewScreen() {
         ))}
       </Card>
 
-      <AppFooter />
-    </ScrollView >
+        <Pressable
+          style={({ pressed }) => [styles.logoutBtn, pressed && styles.logoutBtnPressed]}
+          onPress={handleLogout}
+        >
+          <Text style={styles.logoutBtnText}>로그아웃</Text>
+        </Pressable>
+
+      </ScrollView >
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: base.safeAreaNeutral,
-  container: base.containerLg,
+  safeArea: base.tabScreenSafeArea,
+  container: base.container,
   card: {
     marginBottom: tokens.spacing.md,
   },
@@ -248,27 +280,6 @@ const styles = StyleSheet.create({
     fontSize: tokens.font.base,
     fontWeight: tokens.fontWeight.semibold,
     color: colors.neutral[900],
-  },
-  infoSubtext: {
-    marginTop: tokens.spacing.xxs,
-    fontSize: tokens.font.xs,
-    color: colors.neutral[500],
-  },
-  handicapRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  badge: {
-    backgroundColor: colors.primary[50],
-    paddingHorizontal: tokens.padding.xs,
-    paddingVertical: tokens.padding.micro,
-    borderRadius: tokens.radius.md,
-  },
-  badgeText: {
-    fontSize: tokens.font.xxs,
-    color: colors.primary[700],
-    fontWeight: tokens.fontWeight.semibold,
   },
   cardHeader: { ...base.rowBetween, marginBottom: tokens.spacing.xs2 },
   linkText: {
@@ -322,5 +333,24 @@ const styles = StyleSheet.create({
     fontSize: tokens.font.xxs,
     color: colors.primary[700],
     fontWeight: tokens.fontWeight.semibold,
+  },
+  logoutBtn: {
+    marginTop: tokens.spacing.lg,
+    marginBottom: tokens.spacing.md,
+    paddingVertical: tokens.padding.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.neutral[300],
+    borderRadius: tokens.radius.base,
+    backgroundColor: colors.white,
+  },
+  logoutBtnPressed: {
+    backgroundColor: colors.neutral[100],
+  },
+  logoutBtnText: {
+    fontSize: tokens.font.sm,
+    fontWeight: tokens.fontWeight.semibold,
+    color: colors.neutral[600],
   },
 });

@@ -32,7 +32,7 @@ yarn-error.*
 
 # local env files
 .env*.local
-.env
+.env*
 
 # typescript
 *.tsbuildinfo
@@ -50,3 +50,11 @@ mobile-web/
 backend/
 .vscode/settings.json
 credentials/
+API_SPECIFICATION.md
+report.md
+old_react
+google-services.json
+AGENTS.md
+metro.config.js
+
+adi-registration.properties

@@ -1,3 +1,30 @@
+import { Platform } from 'react-native';
+
+import { getErrorMessage } from '@/lib/api/apiClient';
+import { getMeetingTypeValue } from '@/lib/util/meetingUtils';
+import { ensureProfileCompleted } from '@/lib/util/mypageUtils';
+
+async function ensureMeetingProfileCompleted(router) {
+    return ensureProfileCompleted({
+        router,
+        alertMessage: '모임 이용 전 프로필을 완성해 주세요!',
+    });
+}
+
+function getClubRoleValue(club) {
+    return String(club?.my_role || club?.membership_role || club?.role || '').toUpperCase();
+}
+
+function canManageClubMeetings(club) {
+    const role = getClubRoleValue(club);
+    return role === 'LEADER' || role === 'MANAGER';
+}
+
+function getTotalPages(payload) {
+    const totalPages = Number(payload?.total_pages);
+    if (!Number.isFinite(totalPages) || totalPages <= 0) return 1;
+    return totalPages;
+}
 
 export function createFetchUserInfoHandler({
     fetchMyProfile,
@@ -32,11 +59,25 @@ export function createFetchUserInfoHandler({
     };
 }
 
+/** 게스트 목록을 정산/참가자 UI에서 쓰는 participant 형태로 정규화 (guest_id, id, guest_name 등) */
+function normalizeGuestsToParticipants(guestList) {
+    if (!Array.isArray(guestList)) return [];
+    return guestList.map((g) => ({
+        id: g?.id ?? g?.participant_id,
+        guest_id: g?.guest_id ?? g?.id,
+        guest_name: g?.guest_name ?? g?.name ?? g?.realname,
+        name: g?.name ?? g?.guest_name,
+        status: g?.status ?? 'CONFIRMED',
+    }));
+}
+
 export function createFetchParticipantsHandler({
     meetingIdValue,
     typeSlug,
     meeting,
     fetchRoundParticipants,
+    fetchSocialParticipants,
+    fetchGuests,
     extractList,
     setParticipants,
     setConfirmedParticipants,
@@ -46,17 +87,51 @@ export function createFetchParticipantsHandler({
 
         try {
             if (typeSlug === 'social') {
-                const list = extractList(meeting?.participants);
-                setParticipants(list);
+                if (typeof fetchSocialParticipants === 'function') {
+                    const response = await fetchSocialParticipants(meetingIdValue);
+                    const list = extractList(response);
+                    setParticipants(list);
+                    if (typeof setConfirmedParticipants === 'function') {
+                        setConfirmedParticipants(
+                            list.filter((p) => String(p?.status || '').toUpperCase() === 'CONFIRMED')
+                        );
+                    }
+                } else {
+                    const list = extractList(meeting?.participants);
+                    setParticipants(list);
+                }
                 return;
             }
 
             const response = await fetchRoundParticipants(meetingIdValue);
             const list = extractList(response);
-            setParticipants(list);
-            setConfirmedParticipants(
-                list.filter((participant) => participant.status === 'CONFIRMED')
-            );
+            let merged = Array.isArray(list) ? [...list] : [];
+
+            if (typeof fetchGuests === 'function') {
+                try {
+                    const guestsResponse = await fetchGuests(meetingIdValue);
+                    const guestsRaw = extractList(guestsResponse);
+                    const guests = normalizeGuestsToParticipants(guestsRaw);
+                    const existingKeys = new Set(merged.map((p) => (p?.user_id != null ? `user:${p.user_id}` : p?.guest_id != null ? `guest:${p.guest_id}` : `id:${p?.id}`)));
+                    guests.forEach((g) => {
+                        const key = g?.guest_id != null ? `guest:${g.guest_id}` : `id:${g?.id}`;
+                        if (!existingKeys.has(key)) {
+                            merged.push(g);
+                            existingKeys.add(key);
+                        }
+                    });
+                } catch (guestError) {
+                    console.warn('게스트 목록 조회 실패:', guestError);
+                }
+            }
+
+            setParticipants(merged);
+            if (typeof setConfirmedParticipants === 'function') {
+                const confirmed = merged.filter(
+                    (p) => p?.guest_id != null || String(p?.status || '').toUpperCase() === 'CONFIRMED'
+                );
+                setConfirmedParticipants(confirmed);
+            }
         } catch (error) {
             console.error('참가자 조회 실패:', error);
         }
@@ -69,7 +144,9 @@ export function createFetchTeamsHandler({ meetingIdValue, isRoundingMeeting, fet
 
         try {
             const response = await fetchRoundTeams(meetingIdValue);
-            setTeams(extractList(response));
+            const list = extractList(response);
+            setTeams(list);
+            return list;
         } catch (error) {
             console.error('팀 조회 실패:', error);
         }
@@ -88,7 +165,16 @@ export function createFetchApplicationStatusHandler({ meetingIdValue, isRounding
     };
 }
 
-export function createUpdateUserInfoHandler({ userInfo, updateMyProfile, setProcessingAction, setIsEditingUserInfo, fetchUserInfo, alert }) {
+export function createUpdateUserInfoHandler({
+    userInfo,
+    userId,
+    updateMyProfile,
+    updateUserHandicap,
+    setProcessingAction,
+    setIsEditingUserInfo,
+    fetchUserInfo,
+    alert,
+}) {
     return async function () {
         try {
             setProcessingAction(true);
@@ -99,6 +185,21 @@ export function createUpdateUserInfoHandler({ userInfo, updateMyProfile, setProc
                 birthdate: userInfo.birthdate || null,
                 gender: userInfo.gender || null,
             });
+
+            const handicapRaw = userInfo?.handicap;
+            if (
+                typeof updateUserHandicap === 'function' &&
+                userId &&
+                handicapRaw !== undefined &&
+                handicapRaw !== null &&
+                `${handicapRaw}`.trim() !== ''
+            ) {
+                const handicapValue = Number(handicapRaw);
+                if (Number.isFinite(handicapValue)) {
+                    await updateUserHandicap(userId, { initial_handicap: handicapValue });
+                }
+            }
+
             setIsEditingUserInfo(false);
             fetchUserInfo();
         } catch (error) {
@@ -114,13 +215,32 @@ export function createJoinHandler({
     meetingIdValue,
     joinSocial,
     joinRound,
+    router,
     setJoinModalOpen,
     setProcessingAction,
     fetchParticipants,
     fetchMeeting,
     alert,
+    /** 라운딩일 때만 사용. (참가하려는 meetingId 제외) 미입력 기록이 있는 완료 라운딩이 있으면 true */
+    checkHasUnenteredRoundingRecord,
 }) {
     return async function () {
+        const isCompleted = await ensureMeetingProfileCompleted(router);
+        if (!isCompleted) return;
+        if (typeSlug === 'rounding' && typeof checkHasUnenteredRoundingRecord === 'function') {
+            try {
+                const hasUnentered = await checkHasUnenteredRoundingRecord(meetingIdValue);
+                if (hasUnentered) {
+                    alert(
+                        '안내',
+                        '미입력된 라운딩이 있습니다. 기록 입력을 완료한 후 참가 신청할 수 있습니다.'
+                    );
+                    return;
+                }
+            } catch (e) {
+                console.warn('미입력 라운딩 확인 실패:', e);
+            }
+        }
         try {
             setProcessingAction(true);
             if (typeSlug === 'social') {
@@ -144,12 +264,15 @@ export function createLeaveHandler({
     meetingIdValue,
     leaveSocial,
     leaveRound,
+    router,
     setProcessingAction,
     fetchParticipants,
     fetchMeeting,
     alert,
 }) {
-    return () => {
+    return async () => {
+        const isCompleted = await ensureMeetingProfileCompleted(router);
+        if (!isCompleted) return;
         alert('참가 취소', '참가를 취소하시겠습니까?', [
             { text: '취소', style: 'cancel' },
             {
@@ -178,24 +301,43 @@ export function createLeaveHandler({
 export function createAutoFormTeamsHandler({
     meetingIdValue,
     autoFormTeams,
+    router,
     extractList,
     setProcessingAction,
     setPreviewTeams,
     setTeamPreviewOpen,
     setTeams,
+    setPreviewFormation,
+    fetchTeams,
+    onCloseTeamFormation,
     alert,
 }) {
     return async function (payload = {}) {
         if (!meetingIdValue) return null;
+        const isCompleted = await ensureMeetingProfileCompleted(router);
+        if (!isCompleted) return null;
         try {
             setProcessingAction(true);
             const response = await autoFormTeams(meetingIdValue, payload);
             const teamsData = extractList(response?.teams || response?.data?.teams || response);
-            if (payload.preview || payload.batchMode) {
+            if (payload.preview && !payload.batchMode) {
+                if (typeof setPreviewFormation === 'function') {
+                    const mode = payload?.formation_mode;
+                    const size = payload?.team_size;
+                    if (mode || size) {
+                        setPreviewFormation({ mode, teamSize: size });
+                    }
+                }
                 setPreviewTeams(teamsData);
                 setTeamPreviewOpen(true);
-            } else {
+            } else if (!payload.batchMode) {
                 setTeams(teamsData);
+                if (typeof fetchTeams === 'function' && (!teamsData || teamsData.length === 0)) {
+                    await fetchTeams();
+                }
+                if (typeof onCloseTeamFormation === 'function') {
+                    onCloseTeamFormation();
+                }
             }
             return response;
         } catch (error) {
@@ -210,18 +352,21 @@ export function createAutoFormTeamsHandler({
 export function createConfirmTeamsHandler({
     meetingIdValue,
     confirmTeamFormation,
+    router,
     setProcessingAction,
-    setTeamPreviewOpen,
+    onCloseAllTeamFormationModals,
     fetchTeams,
     fetchMeeting,
     alert,
 }) {
     return async function () {
         if (!meetingIdValue) return;
+        const isCompleted = await ensureMeetingProfileCompleted(router);
+        if (!isCompleted) return;
         try {
             setProcessingAction(true);
             await confirmTeamFormation(meetingIdValue);
-            setTeamPreviewOpen(false);
+            onCloseAllTeamFormationModals();
             fetchTeams();
             fetchMeeting();
         } catch (error) {
@@ -232,9 +377,11 @@ export function createConfirmTeamsHandler({
     };
 }
 
-export function createStartRoundingHandler({ meetingIdValue, startRounding, setProcessingAction, fetchMeeting, alert }) {
+export function createStartRoundingHandler({ meetingIdValue, startRounding, router, setProcessingAction, fetchMeeting, alert }) {
     return async function () {
         if (!meetingIdValue) return;
+        const isCompleted = await ensureMeetingProfileCompleted(router);
+        if (!isCompleted) return;
         try {
             setProcessingAction(true);
             await startRounding(meetingIdValue);
@@ -250,6 +397,7 @@ export function createStartRoundingHandler({ meetingIdValue, startRounding, setP
 export function createCompleteRoundingHandler({
     meetingIdValue,
     completeRounding,
+    router,
     setProcessingAction,
     setRoundingCompleteOpen,
     fetchMeeting,
@@ -257,6 +405,8 @@ export function createCompleteRoundingHandler({
 }) {
     return async function () {
         if (!meetingIdValue) return;
+        const isCompleted = await ensureMeetingProfileCompleted(router);
+        if (!isCompleted) return;
         try {
             setProcessingAction(true);
             await completeRounding(meetingIdValue);
@@ -270,13 +420,16 @@ export function createCompleteRoundingHandler({
     };
 }
 
-export function createConfirmSettlementHandler({ meetingIdValue, confirmSettlement, setProcessingAction, fetchMeeting, alert }) {
+export function createConfirmSettlementHandler({ meetingIdValue, confirmSettlement, router, setProcessingAction, fetchMeeting, alert, onSuccess }) {
     return async function () {
         if (!meetingIdValue) return;
+        const isCompleted = await ensureMeetingProfileCompleted(router);
+        if (!isCompleted) return;
         try {
             setProcessingAction(true);
             await confirmSettlement(meetingIdValue);
             fetchMeeting();
+            if (typeof onSuccess === 'function') onSuccess();
         } catch (error) {
             alert('오류', error?.message || '정산 확정에 실패했습니다.');
         } finally {
@@ -285,18 +438,15 @@ export function createConfirmSettlementHandler({ meetingIdValue, confirmSettleme
     };
 }
 
-export function createSaveHistoryHandler({ previewTeams, setFormationHistory }) {
-    return () => {
+export function createSaveHistoryHandler({ previewTeams, addFormationHistory, alert }) {
+    return async () => {
         if (!previewTeams.length) return;
-        setFormationHistory((prev) => [
-            {
-                id: Date.now(),
-                title: `편성 ${prev.length + 1}`,
-                created_at: new Date().toLocaleString('ko-KR'),
-                teams: previewTeams,
-            },
-            ...prev,
-        ]);
+        try {
+            const saved = await addFormationHistory(previewTeams);
+            alert?.('저장 완료', `${saved?.title || '편성안'}을(를) 히스토리에 저장했습니다.`);
+        } catch (error) {
+            alert?.('오류', error?.message || '편성 히스토리 저장에 실패했습니다.');
+        }
     };
 }
 
@@ -315,34 +465,9 @@ export function createScoreSuccessHandler({ setScoreModalOpen, fetchMeeting, fet
         fetchParticipants();
     };
 }
-
-export function createFetchExpensesHandler({ meetingId, fetchRoundExpenses, extractList, setExpenses, setIsLoading, setError }) {
-    return async function () {
-        if (!meetingId) {
-            setIsLoading(false);
-            return;
-        }
-        try {
-            setIsLoading(true);
-            setError('');
-            const response = await fetchRoundExpenses(meetingId);
-            const list = extractList(response);
-            setExpenses(list);
-        } catch (error) {
-            console.error('경비 조회 실패:', error);
-            setError(error?.message || '경비 정보를 불러오는데 실패했습니다.');
-            setExpenses([]);
-        } finally {
-            setIsLoading(false);
-        }
-    };
-}
 export function createFetchRoundingMeetingsHandler({
     fetchRounds,
     extractList,
-    filterByDate,
-    filterByStatus,
-    getDateRange,
     roundingPage,
     roundingSearchQuery,
     roundingStartDate,
@@ -353,50 +478,16 @@ export function createFetchRoundingMeetingsHandler({
 }) {
     return async function (page = roundingPage, search = roundingSearchQuery) {
         try {
-            const allPagesMeetings = [];
-            let currentPage = 1;
-            let hasMore = true;
-
-            while (hasMore && currentPage <= 10) {
-                const requestParams = {
-                    page: currentPage,
-                    limit: 100,
-                    ...(search ? { search } : {}),
-                };
-
-                const pageResponse = await fetchRounds(requestParams);
-                const pageMeetings = extractList(pageResponse);
-
-                if (pageMeetings.length === 0) {
-                    hasMore = false;
-                } else {
-                    allPagesMeetings.push(...pageMeetings);
-                    const totalPages = pageResponse?.total_pages || 1;
-                    if (currentPage >= totalPages) {
-                        hasMore = false;
-                    } else {
-                        currentPage += 1;
-                    }
-                }
-            }
-
-            const dateRange = getDateRange(roundingStartDate, roundingEndDate);
-            let filteredMeetings = filterByDate(allPagesMeetings, dateRange);
-            filteredMeetings = filterByStatus(filteredMeetings, roundingStatusFilter);
-
-            const itemsPerPage = 6;
-            const calculatedTotalPages = Math.max(
-                1,
-                Math.ceil(filteredMeetings.length / itemsPerPage)
-            );
-            const startIndex = (page - 1) * itemsPerPage;
-            const paginatedMeetings = filteredMeetings.slice(
-                startIndex,
-                startIndex + itemsPerPage
-            );
-
-            setRoundingMeetings(paginatedMeetings);
-            setRoundingTotalPages(calculatedTotalPages);
+            const response = await fetchRounds({
+                page,
+                limit: 6,
+                ...(search ? { search } : {}),
+                ...(roundingStartDate ? { start_date: roundingStartDate } : {}),
+                ...(roundingEndDate ? { end_date: roundingEndDate } : {}),
+                status_group: roundingStatusFilter,
+            });
+            setRoundingMeetings(extractList(response));
+            setRoundingTotalPages(getTotalPages(response));
         } catch (error) {
             console.error('라운딩 조회 실패:', error);
             setRoundingMeetings([]);
@@ -408,9 +499,6 @@ export function createFetchRoundingMeetingsHandler({
 export function createFetchSocialMeetingsHandler({
     fetchSocials,
     extractList,
-    filterByDate,
-    filterByStatus,
-    getDateRange,
     socialPage,
     socialSearchQuery,
     socialStartDate,
@@ -421,34 +509,16 @@ export function createFetchSocialMeetingsHandler({
 }) {
     return async function (page = socialPage, search = socialSearchQuery) {
         try {
-            const requestParams = { page, limit: 6, ...(search ? { search } : {}) };
-            const response = await fetchSocials(requestParams);
-            const socialData = extractList(response);
-
-            const socials = socialData.map((social) => ({
-                ...social,
-                meeting_type: 'SOCIAL',
-                meeting_time: social.meeting_time,
-                participant_count: social.participant_count || 0,
-            }));
-
-            const dateRange = getDateRange(socialStartDate, socialEndDate);
-            let filteredSocials = filterByDate(socials, dateRange);
-            filteredSocials = filterByStatus(filteredSocials, socialStatusFilter);
-
-            const itemsPerPage = 6;
-            const calculatedTotalPages = Math.max(
-                1,
-                Math.ceil(filteredSocials.length / itemsPerPage)
-            );
-            const startIndex = (page - 1) * itemsPerPage;
-            const paginatedSocials = filteredSocials.slice(
-                startIndex,
-                startIndex + itemsPerPage
-            );
-
-            setSocialMeetings(paginatedSocials);
-            setSocialTotalPages(calculatedTotalPages);
+            const response = await fetchSocials({
+                page,
+                limit: 6,
+                ...(search ? { search } : {}),
+                ...(socialStartDate ? { start_date: socialStartDate } : {}),
+                ...(socialEndDate ? { end_date: socialEndDate } : {}),
+                status_group: socialStatusFilter,
+            });
+            setSocialMeetings(extractList(response));
+            setSocialTotalPages(getTotalPages(response));
         } catch (error) {
             console.error('소셜 모임 조회 실패:', error);
             setSocialMeetings([]);
@@ -457,16 +527,55 @@ export function createFetchSocialMeetingsHandler({
     };
 }
 
-export function createTabChangeHandler({ setActiveTab, setRoundingPage, setSocialPage, router }) {
+export function createFetchParticipatingMeetingsHandler({
+    fetchMyParticipatingMeetings,
+    extractList,
+    participatingPage,
+    participatingSearchQuery,
+    participatingStartDate,
+    participatingEndDate,
+    participatingStatusFilter,
+    setParticipatingMeetings,
+    setParticipatingTotalPages,
+}) {
+    return async function (page = participatingPage, search = participatingSearchQuery) {
+        try {
+            const response = await fetchMyParticipatingMeetings({
+                page,
+                limit: 6,
+                ...(search ? { search } : {}),
+                ...(participatingStartDate ? { start_date: participatingStartDate } : {}),
+                ...(participatingEndDate ? { end_date: participatingEndDate } : {}),
+                status_group: participatingStatusFilter,
+            });
+            setParticipatingMeetings(extractList(response));
+            setParticipatingTotalPages(getTotalPages(response));
+        } catch (error) {
+            console.error('내가 참가한 모임 조회 실패:', error);
+            setParticipatingMeetings([]);
+            setParticipatingTotalPages(1);
+        }
+    };
+}
+
+export function createTabChangeHandler({
+    setActiveTab,
+    setRoundingPage,
+    setSocialPage,
+    setParticipatingPage,
+    router,
+}) {
     return (tab) => {
-        const nextTab = tab === 'social' ? 'social' : 'rounding';
+        const nextTab = tab === 'social' || tab === 'participating' ? tab : 'rounding';
         setActiveTab(nextTab);
         router.setParams({ tab: nextTab });
 
         if (nextTab === 'rounding') {
             setRoundingPage(1);
-        } else {
+        } else if (nextTab === 'social') {
             setSocialPage(1);
+        } else {
+            setParticipatingPage(1);
         }
     };
 }
@@ -475,25 +584,33 @@ export function createSearchHandler({
     activeTab,
     roundingSearchInput,
     socialSearchInput,
+    participatingSearchInput,
     setRoundingSearchQuery,
     setSocialSearchQuery,
+    setParticipatingSearchQuery,
     setRoundingPage,
     setSocialPage,
+    setParticipatingPage,
 }) {
     return () => {
         if (activeTab === 'rounding') {
             setRoundingSearchQuery(roundingSearchInput);
             setRoundingPage(1);
-        } else {
+        } else if (activeTab === 'social') {
             setSocialSearchQuery(socialSearchInput);
             setSocialPage(1);
+        } else {
+            setParticipatingSearchQuery(participatingSearchInput);
+            setParticipatingPage(1);
         }
     };
 }
 
 export function createCreateMeetingHandler({ router }) {
     return (type) =>
-        () => {
+        async () => {
+            const isCompleted = await ensureMeetingProfileCompleted(router);
+            if (!isCompleted) return;
             if (type === 'rounding') {
                 router.push('/meetings/rounding/create');
             } else {
@@ -505,7 +622,7 @@ export function createCreateMeetingHandler({ router }) {
 export function createMeetingPressHandler({ router }) {
     return (meeting) =>
         () => {
-            const meetingType = meeting?.meeting_type || meeting?.type;
+            const meetingType = getMeetingTypeValue(meeting) || meeting?.meeting_type || meeting?.type;
             const slug = meetingType === 'SOCIAL' ? 'social' : 'rounding';
             const meetingId = meeting?.id || meeting?.meeting_id;
             if (!meetingId) return;
@@ -513,61 +630,115 @@ export function createMeetingPressHandler({ router }) {
         };
 }
 
-export function createDateChangeHandler({ activeTab, setRoundingDate, setSocialDate, setRoundingPage, setSocialPage }) {
+export function createDateChangeHandler({
+    activeTab,
+    setRoundingDate,
+    setSocialDate,
+    setParticipatingDate,
+    setRoundingPage,
+    setSocialPage,
+    setParticipatingPage,
+}) {
     return (value) => {
         if (activeTab === 'rounding') {
             setRoundingDate(value);
             setRoundingPage(1);
-        } else {
+        } else if (activeTab === 'social') {
             setSocialDate(value);
             setSocialPage(1);
+        } else {
+            setParticipatingDate(value);
+            setParticipatingPage(1);
         }
     };
 }
 
-export function createResetDatesHandler({ activeTab, setRoundingStartDate, setRoundingEndDate, setSocialStartDate, setSocialEndDate, setRoundingPage, setSocialPage }) {
+export function createResetDatesHandler({
+    activeTab,
+    setRoundingStartDate,
+    setRoundingEndDate,
+    setSocialStartDate,
+    setSocialEndDate,
+    setParticipatingStartDate,
+    setParticipatingEndDate,
+    setRoundingPage,
+    setSocialPage,
+    setParticipatingPage,
+}) {
     return () => {
         if (activeTab === 'rounding') {
             setRoundingStartDate('');
             setRoundingEndDate('');
             setRoundingPage(1);
-        } else {
+        } else if (activeTab === 'social') {
             setSocialStartDate('');
             setSocialEndDate('');
             setSocialPage(1);
+        } else {
+            setParticipatingStartDate('');
+            setParticipatingEndDate('');
+            setParticipatingPage(1);
         }
     };
 }
 
-export function createSearchInputChangeHandler({ activeTab, setRoundingSearchInput, setSocialSearchInput }) {
+export function createSearchInputChangeHandler({
+    activeTab,
+    setRoundingSearchInput,
+    setSocialSearchInput,
+    setParticipatingSearchInput,
+}) {
     return (value) => {
         if (activeTab === 'rounding') {
             setRoundingSearchInput(value);
-        } else {
+        } else if (activeTab === 'social') {
             setSocialSearchInput(value);
+        } else {
+            setParticipatingSearchInput(value);
         }
     };
 }
 
-export function createStatusFilterHandler({ activeTab, setRoundingStatusFilter, setSocialStatusFilter, setRoundingPage, setSocialPage }) {
+export function createStatusFilterHandler({
+    activeTab,
+    setRoundingStatusFilter,
+    setSocialStatusFilter,
+    setParticipatingStatusFilter,
+    setRoundingPage,
+    setSocialPage,
+    setParticipatingPage,
+}) {
     return (nextStatus) =>
         () => {
             if (activeTab === 'rounding') {
                 setRoundingStatusFilter(nextStatus);
                 setRoundingPage(1);
-            } else {
+            } else if (activeTab === 'social') {
                 setSocialStatusFilter(nextStatus);
                 setSocialPage(1);
+            } else {
+                setParticipatingStatusFilter(nextStatus);
+                setParticipatingPage(1);
             }
         };
 }
 
-export function createPrevPageHandler({ activeTab, roundingPage, socialPage, setRoundingPage, setSocialPage }) {
+export function createPrevPageHandler({
+    activeTab,
+    roundingPage,
+    socialPage,
+    participatingPage,
+    setRoundingPage,
+    setSocialPage,
+    setParticipatingPage,
+}) {
     return () => {
         if (activeTab === 'rounding') {
             setRoundingPage(Math.max(1, roundingPage - 1));
-        } else {
+        } else if (activeTab === 'social') {
             setSocialPage(Math.max(1, socialPage - 1));
+        } else {
+            setParticipatingPage(Math.max(1, participatingPage - 1));
         }
     };
 }
@@ -576,93 +747,144 @@ export function createNextPageHandler({
     activeTab,
     roundingPage,
     socialPage,
+    participatingPage,
     roundingTotalPages,
     socialTotalPages,
+    participatingTotalPages,
     setRoundingPage,
     setSocialPage,
+    setParticipatingPage,
 }) {
     return () => {
         if (activeTab === 'rounding') {
             setRoundingPage(Math.min(roundingTotalPages, roundingPage + 1));
-        } else {
+        } else if (activeTab === 'social') {
             setSocialPage(Math.min(socialTotalPages, socialPage + 1));
+        } else {
+            setParticipatingPage(Math.min(participatingTotalPages, participatingPage + 1));
         }
     };
 }
 
-export function createPageNumberHandler({ activeTab, setRoundingPage, setSocialPage }) {
+export function createPageNumberHandler({
+    activeTab,
+    setRoundingPage,
+    setSocialPage,
+    setParticipatingPage,
+}) {
     return (pageNum) =>
         () => {
             if (activeTab === 'rounding') {
                 setRoundingPage(pageNum);
-            } else {
+            } else if (activeTab === 'social') {
                 setSocialPage(pageNum);
+            } else {
+                setParticipatingPage(pageNum);
             }
         };
 }
 
-export function createTabPressHandler({ onTabChange }) {
-    return (tabId) =>
-        () => {
-            onTabChange(tabId);
-        };
-}
-export function createFetchMyMeetingsHandler({ fetchMyMeetings, extractList, setMeetings, setIsLoading, setError }) {
+export function createFetchClubsHandler({
+    fetchMyClubs,
+    extractList,
+    isEditMode,
+    onlyManageableClubs,
+    setClubs,
+    setClubsLoading,
+    setForm,
+    setHasClubs,
+    setManageableClubIds,
+    setError,
+}) {
     return async function () {
         try {
-            setIsLoading(true);
-            setError('');
-            const response = await fetchMyMeetings({ page: 1, limit: 20 });
-            const list = extractList(response);
-            setMeetings(list);
-        } catch (error) {
-            console.error('내 모임 조회 실패:', error);
-            setError(error?.message || '모임을 불러오는데 실패했습니다.');
-            setMeetings([]);
-        } finally {
-            setIsLoading(false);
-        }
-    };
-}
-
-export function createOpenMeetingHandler({ router }) {
-    return (meeting) =>
-        () => {
-            router.push(`/meetings/${meeting.type}/${meeting.id}`);
-        };
-}
-export function createFieldChangeHandler({ setForm }) {
-    return (field) =>
-        (value) => {
-            setForm((prev) => ({ ...prev, [field]: value }));
-        };
-}
-
-export function createOptionPressHandler({ onChange, field }) {
-    return (value) =>
-        () => {
-            onChange(field)(value);
-        };
-}
-
-export function createFetchClubsHandler({ fetchMyClubs, extractList, isEditMode, setClubs, setClubsLoading, setForm }) {
-    return async function () {
-        try {
-            setClubsLoading(true);
+            if (setClubsLoading) {
+                setClubsLoading(true);
+            }
             const response = await fetchMyClubs();
             const list = extractList(response);
             const activeClubs = list.filter(
                 (club) => club.status === 'ACTIVE' || club.status === 'APPROVED'
             );
-            setClubs(activeClubs);
-            if (!isEditMode && activeClubs.length === 1) {
-                setForm((prev) => ({ ...prev, club_id: activeClubs[0].id }));
+            const manageableClubs = activeClubs.filter((club) => canManageClubMeetings(club));
+            const targetClubs = onlyManageableClubs ? manageableClubs : activeClubs;
+            
+            // setClubs가 있으면 클럽 목록 설정 (기존 동작)
+            if (setClubs) {
+                setClubs(targetClubs);
+            }
+            
+            // setHasClubs가 있으면 클럽 존재 여부 설정 (meetings/index.js용)
+            if (setHasClubs) {
+                setHasClubs(activeClubs.length > 0);
+            }
+
+            if (setManageableClubIds) {
+                const nextManageableClubIds = manageableClubs
+                    .map((club) => club?.id)
+                    .filter((clubId) => clubId !== null && clubId !== undefined && clubId !== '');
+
+                setManageableClubIds((prevClubIds = []) => {
+                    const hasSameLength = prevClubIds.length === nextManageableClubIds.length;
+                    const hasSameMembers =
+                        hasSameLength &&
+                        prevClubIds.every((clubId) => nextManageableClubIds.includes(clubId)) &&
+                        nextManageableClubIds.every((clubId) => prevClubIds.includes(clubId));
+                    return hasSameMembers ? prevClubIds : nextManageableClubIds;
+                });
+            }
+            
+            if (!isEditMode && targetClubs.length === 1 && setForm) {
+                setForm((prev) => ({ ...prev, club_id: targetClubs[0].id }));
             }
         } catch (error) {
             console.error('클럽 목록 조회 실패:', error);
-            setClubs([]);
+            if (setClubs) {
+                setClubs([]);
+            }
+            if (setHasClubs) {
+                setHasClubs(false);
+            }
+            if (setManageableClubIds) {
+                setManageableClubIds((prevClubIds = []) =>
+                    prevClubIds.length === 0 ? prevClubIds : []
+                );
+            }
+            if (setError) {
+                setError(error);
+            }
         } finally {
-            setClubsLoading(false);
+            if (setClubsLoading) {
+                setClubsLoading(false);
+            }
+        }
+    };
+}
+
+export function createFetchMeetingDetailHandler({
+    meetingIdValue,
+    typeSlug,
+    fetchSocial,
+    fetchRound,
+    extractData,
+    setMeeting,
+    setLoading,
+    setError,
+}) {
+    return async function () {
+        if (!meetingIdValue) return;
+        try {
+            setLoading(true);
+            setError(null);
+            const fetchApi = typeSlug === 'social' ? fetchSocial : fetchRound;
+            const response = await fetchApi(meetingIdValue);
+            const data = extractData(response);
+            setMeeting(data);
+        } catch (error) {
+            console.error('모임 상세 조회 실패:', error);
+            setError(error?.message || '모임 정보를 불러오는데 실패했습니다.');
+        } finally {
+            setLoading(false);
         }
     };
 }
@@ -670,29 +892,74 @@ export function createFetchClubsHandler({ fetchMyClubs, extractList, isEditMode,
 export function createFetchMeetingHandler({
     isEditMode,
     meetingIdValue,
+    typeSlug,
     fetchSocial,
+    fetchRound,
     extractData,
+    setMeeting,
     setForm,
     setLoading,
+    setError,
     setParticipantType,
     alert,
     buildFormFromData,
     getParticipantType,
 }) {
     return async function () {
-        if (!isEditMode || !meetingIdValue) return;
+        if (!meetingIdValue) return;
+        const isDetailMode = typeof setMeeting === 'function';
+        if (!isDetailMode && !isEditMode) return;
+
         try {
-            setLoading(true);
-            const response = await fetchSocial(meetingIdValue);
+            if (typeof setLoading === 'function') {
+                setLoading(true);
+            }
+            if (typeof setError === 'function') {
+                setError('');
+            }
+
+            const normalizedType = String(typeSlug || '').toLowerCase();
+            const fetchMeeting = normalizedType === 'social'
+                ? fetchSocial
+                : normalizedType === 'rounding'
+                    ? fetchRound
+                    : (fetchSocial || fetchRound);
+
+            if (typeof fetchMeeting !== 'function') {
+                throw new Error('모임 조회 함수가 정의되지 않았습니다.');
+            }
+            const response = await fetchMeeting(meetingIdValue);
             const data = extractData(response);
-            if (!data) return;
+            if (!data) {
+                if (isDetailMode) {
+                    setMeeting(null);
+                }
+                return;
+            }
+
+            if (isDetailMode) {
+                setMeeting(data);
+                return;
+            }
+
             setForm((prev) => buildFormFromData({ data, fallback: prev }));
-            setParticipantType(getParticipantType(data));
+            if (
+                typeof setParticipantType === 'function' &&
+                typeof getParticipantType === 'function'
+            ) {
+                setParticipantType(getParticipantType(data));
+            }
         } catch (error) {
             console.error('모임 조회 실패:', error);
-            alert('오류', '모임 정보를 불러오는데 실패했습니다.');
+            if (typeof setError === 'function') {
+                setError(error?.message || '모임 정보를 불러오는데 실패했습니다.');
+            } else if (typeof alert === 'function') {
+                alert('오류', '모임 정보를 불러오는데 실패했습니다.');
+            }
         } finally {
-            setLoading(false);
+            if (typeof setLoading === 'function') {
+                setLoading(false);
+            }
         }
     };
 }
@@ -711,9 +978,13 @@ export function createSubmitHandler({
     form,
     participantType,
     isEditMode,
+    canCreateMeeting,
     meetingIdValue,
     createSocial,
     updateSocial,
+    createRound,
+    updateRound,
+    meetingType,
     extractData,
     router,
     alert,
@@ -724,10 +995,40 @@ export function createSubmitHandler({
     settlementMethods,
 }) {
     return async function () {
+        const isCompleted = await ensureMeetingProfileCompleted(router);
+        if (!isCompleted) return;
+
+        const submitType = String(
+            meetingType ||
+            ((typeof createRound === 'function' || typeof updateRound === 'function') ? 'rounding' : 'social')
+        ).toLowerCase();
+        const meetingTypeSlug = submitType === 'rounding' ? 'rounding' : 'social';
+        const createMeeting = createSocial || createRound;
+        const updateMeeting = updateSocial || updateRound;
+
+        if (isEditMode && typeof updateMeeting !== 'function') {
+            alert('오류', '모임 수정 API가 준비되지 않았습니다.');
+            return;
+        }
+        if (!isEditMode && typeof createMeeting !== 'function') {
+            alert('오류', '모임 생성 API가 준비되지 않았습니다.');
+            return;
+        }
+        if (!isEditMode && canCreateMeeting === false) {
+            alert('권한 없음', '모임은 클럽 리더/매니저만 개설할 수 있습니다.');
+            return;
+        }
+
         const errors = validateForm({ form, participantType });
         setFieldErrors(errors);
         if (Object.keys(errors).length > 0) {
-            alert('확인 필요', '입력 항목을 확인해주세요.');
+            if (Platform.OS === 'web' && typeof window !== 'undefined') {
+                window.alert('입력 항목을 확인해주세요.');
+                return;
+            }
+            setTimeout(() => {
+                alert('확인 필요', '입력 항목을 확인해주세요.');
+            }, 0);
             return;
         }
 
@@ -736,55 +1037,32 @@ export function createSubmitHandler({
         try {
             setSaving(true);
             const response = isEditMode
-                ? await updateSocial(meetingIdValue, payload)
-                : await createSocial(payload);
+                ? await updateMeeting(meetingIdValue, payload)
+                : await createMeeting(payload);
             const data = extractData(response);
             const createdId = data?.id || data?.meeting_id || meetingIdValue;
-            alert('완료', isEditMode ? '모임 정보가 수정되었습니다.' : '소셜 모임이 생성되었습니다.');
+            alert(
+                '완료',
+                isEditMode
+                    ? '모임 정보가 수정되었습니다.'
+                    : meetingTypeSlug === 'rounding'
+                        ? '라운딩 모임이 생성되었습니다.'
+                        : '소셜 모임이 생성되었습니다.'
+            );
             if (createdId) {
-                router.replace(`/meetings/social/${createdId}`);
+                router.replace(`/meetings/${meetingTypeSlug}/${createdId}`);
             } else {
                 router.replace('/meetings');
             }
         } catch (error) {
-            console.error('소셜 저장 실패:', error);
-            alert('오류', error?.message || '모임 저장에 실패했습니다.');
+            console.error(`${meetingTypeSlug === 'rounding' ? '라운딩' : '소셜'} 저장 실패:`, error);
+            const message =
+                (error?.payload && getErrorMessage(error.payload)) ||
+                (typeof error?.message === 'string' && error.message !== '[object Object]' ? error.message : null) ||
+                '모임 저장에 실패했습니다.';
+            alert('오류', message);
         } finally {
             setSaving(false);
-        }
-    };
-}
-export function createFetchMeetingStatsHandler({
-    meetingId,
-    fetchRound,
-    fetchRoundParticipants,
-    getParticipantsFromResponse,
-    setMeeting,
-    setParticipants,
-    setIsLoading,
-    setError,
-}) {
-    return async function () {
-        if (!meetingId) {
-            setIsLoading(false);
-            return;
-        }
-        try {
-            setIsLoading(true);
-            setError('');
-            const [meetingResponse, participantsResponse] = await Promise.all([
-                fetchRound(meetingId),
-                fetchRoundParticipants(meetingId),
-            ]);
-            const meetingData = meetingResponse?.data || meetingResponse || null;
-            const participantList = getParticipantsFromResponse(participantsResponse);
-            setMeeting(meetingData);
-            setParticipants(Array.isArray(participantList) ? participantList : []);
-        } catch (error) {
-            console.error('모임 통계 조회 실패:', error);
-            setError(error?.message || '모임 통계를 불러오는데 실패했습니다.');
-        } finally {
-            setIsLoading(false);
         }
     };
 }
@@ -819,11 +1097,8 @@ export function createFetchMeetingStatsHandler({
 //     createPrevPageHandler,
 //     createNextPageHandler,
 //     createPageNumberHandler,
-//     createTabPressHandler,
 //     createFetchMyMeetingsHandler,
 //     createOpenMeetingHandler,
-//     createFieldChangeHandler,
-//     createOptionPressHandler,
 //     createFetchClubsHandler,
 //     createFetchMeetingHandler,
 //     createParticipantTypeHandler,
