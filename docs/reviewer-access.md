@@ -61,6 +61,9 @@ WHERE email='reviewer@teeup.run';
 
 - 경로: `/reviewer-login`
 - 진입 방법: 로그인 화면(`/login`)에서 **로고를 7번 탭**하면 이동합니다.
+- **앱(iOS·Android)에서만** 열린다. 2026-12-05 웹앱을 닫은 뒤로 웹(www.teeup.kr)의
+  `/login`, `/reviewer-login` 은 앱 소개 랜딩으로 이동한다
+  (`src/lib/navigation/webPublicRoutes.js`). 심사자에게 웹 주소를 안내하지 않는다.
 
 ## 3) 로그인 후 검증 포인트
 
