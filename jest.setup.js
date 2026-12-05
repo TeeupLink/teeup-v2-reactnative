@@ -1,4 +1,4 @@
-import '@testing-library/jest-native/extend-expect';
+import '@testing-library/react-native/extend-expect';
 import { webcrypto } from 'node:crypto';
 import { TextEncoder } from 'util';
 
