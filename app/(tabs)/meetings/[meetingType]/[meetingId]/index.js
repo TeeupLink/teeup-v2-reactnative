@@ -50,6 +50,7 @@ import {
   createUpdateUserInfoHandler,
 } from '@/lib/handler/meetings';
 import { navigateWithCap } from '@/lib/navigation/cappedHistory';
+import { useFormationHistory } from '@/lib/storage/useFormationHistory';
 import {
   buildUserInfoFromProfile,
   extractData,
@@ -242,7 +243,8 @@ export default function MeetingDetailScreen() {
   const [scoreModalOpen, setScoreModalOpen] = useState(false);
   const [previewTeams, setPreviewTeams] = useState([]);
   const [previewFormation, setPreviewFormation] = useState(null);
-  const [formationHistory, setFormationHistory] = useState([]);
+  // 사용설명서대로 '나중에 다시 보기' 위해 모임별로 기기에 저장한다.
+  const [formationHistory, setFormationHistory] = useFormationHistory(meetingIdValue);
   const [participantsLoaded, setParticipantsLoaded] = useState(false);
   const [guestModalOpen, setGuestModalOpen] = useState(false);
   const [closeApplicationModalOpen, setCloseApplicationModalOpen] = useState(false);

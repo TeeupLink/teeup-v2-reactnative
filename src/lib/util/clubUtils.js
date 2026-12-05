@@ -288,3 +288,75 @@ export function getRegulationUpdatedDate(regulation) {
 //   normalizeClubRegulations,
 //   getRegulationUpdatedDate,
 // };
+
+// ── 클럽 정보 수정 (리더) ──────────────────────────────────────────
+// 사용설명서: "리더 — 모든 권한. 클럽 정보 수정, 멤버 승인·등급 변경".
+// 백엔드 PUT /clubs/{id} 는 리더·매니저를 받지만, 앱의 수정 화면은 설명서대로 리더에게만 연다.
+
+export const CLUB_EDIT_ROLE = 'LEADER';
+export const CLUB_EDIT_MAX_GUNGU = 4;
+
+export function buildClubEditForm(club) {
+  return {
+    name: club?.name ?? '',
+    type: club?.type ?? 'REGULAR',
+    description: club?.description ?? '',
+    memberCount: club?.member_count ? String(club.member_count) : '',
+    sidoCode: club?.sido_code ? String(club.sido_code) : '',
+    gunguCodes: Array.isArray(club?.gungu_codes) ? club.gungu_codes.map(String) : [],
+    contact: String(club?.contact_info ?? '').replace(/\D/g, ''),
+    additionalInfo: club?.additional_info ?? '',
+  };
+}
+
+export function validateClubEditForm(form, initial) {
+  const errors = {};
+  if (!String(form.name ?? '').trim()) {
+    errors.name = '클럽명을 입력해주세요.';
+  }
+  if (!form.sidoCode) {
+    errors.sido_code = '활동 지역(시/도)을 선택해주세요.';
+  }
+  const gunguCount = (form.gunguCodes || []).length;
+  if (gunguCount < 1 || gunguCount > CLUB_EDIT_MAX_GUNGU) {
+    errors.gungu_codes = `시/군/구를 1~${CLUB_EDIT_MAX_GUNGU}개 선택해주세요.`;
+  }
+  const memberCount = String(form.memberCount ?? '').trim();
+  if (memberCount && !(Number.isInteger(Number(memberCount)) && Number(memberCount) >= 1)) {
+    errors.memberCount = '예상 멤버 수는 1 이상의 숫자로 입력해주세요.';
+  }
+  // 예전에 다른 형식으로 저장된 연락처도 있으므로, 바꿀 때만 11자리를 요구한다.
+  const contact = String(form.contact ?? '');
+  if (contact !== String(initial?.contact ?? '') && !/^\d{11}$/.test(contact)) {
+    errors.contact = '대표 연락처는 숫자 11자리로 입력해주세요.';
+  }
+  return errors;
+}
+
+function sameCodes(a = [], b = []) {
+  if (a.length !== b.length) return false;
+  const left = [...a].map(String).sort();
+  const right = [...b].map(String).sort();
+  return left.every((code, index) => code === right[index]);
+}
+
+/** 바뀐 필드만 보낸다. 바뀐 게 없으면 빈 객체. */
+export function buildClubUpdatePayload(form, initial) {
+  const payload = {};
+  const name = String(form.name ?? '').trim();
+  if (name !== String(initial.name ?? '').trim()) payload.name = name;
+  if (form.type !== initial.type) payload.type = form.type;
+  if (form.description !== initial.description) payload.description = form.description;
+  if (form.memberCount !== initial.memberCount && String(form.memberCount).trim()) {
+    payload.member_count = Number(form.memberCount);
+  }
+  if (form.contact !== initial.contact) payload.contact_info = form.contact;
+  if (form.additionalInfo !== initial.additionalInfo) payload.additional_info = form.additionalInfo;
+  // 백엔드는 sido_code 를 바꾸면 gungu_codes 를 같이 요구한다.
+  const sidoChanged = form.sidoCode !== initial.sidoCode;
+  if (sidoChanged) payload.sido_code = form.sidoCode;
+  if (sidoChanged || !sameCodes(form.gunguCodes, initial.gunguCodes)) {
+    payload.gungu_codes = [...form.gunguCodes];
+  }
+  return payload;
+}

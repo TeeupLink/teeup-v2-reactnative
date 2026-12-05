@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 
 import { getErrorMessage } from '@/lib/api/apiClient';
+import { FORMATION_HISTORY_LIMIT } from '@/lib/storage/formationHistoryStore';
 import { getMeetingTypeValue } from '@/lib/util/meetingUtils';
 import { ensureProfileCompleted } from '@/lib/util/mypageUtils';
 
@@ -449,7 +450,7 @@ export function createSaveHistoryHandler({ previewTeams, setFormationHistory }) 
                 teams: previewTeams,
             },
             ...prev,
-        ]);
+        ].slice(0, FORMATION_HISTORY_LIMIT));
     };
 }
 

@@ -65,6 +65,8 @@ export const clubMemberStatusColors = {
 };
 
 export const clubManageSections = [
+  // 사용설명서: 클럽 정보 수정은 리더 권한. manage.js 가 리더에게만 보인다.
+  { id: 'edit', label: '클럽 정보 수정', icon: 'edit', route: 'edit', leaderOnly: true },
   { id: 'members', label: '멤버 관리', icon: 'users', route: 'members' },
   { id: 'notices', label: '공지사항', icon: 'bullhorn', route: 'notices' },
   { id: 'regulations', label: '클럽 규정', icon: 'file-alt', route: 'regulations' },
