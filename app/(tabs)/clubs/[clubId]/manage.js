@@ -20,11 +20,13 @@ export default function ClubManageScreen() {
   const resolvedId = Array.isArray(clubId) ? clubId[0] : clubId;
   const router = useRouter();
   const [canManageMemberRoles, setCanManageMemberRoles] = useState(false);
+  const [isLeader, setIsLeader] = useState(false);
   const [isLoadingRole, setIsLoadingRole] = useState(true);
 
   const loadRole = useCallback(async () => {
     if (!resolvedId) {
       setCanManageMemberRoles(false);
+      setIsLeader(false);
       setIsLoadingRole(false);
       return;
     }
@@ -33,8 +35,10 @@ export default function ClubManageScreen() {
       const club = extractData(await clubsApi.getClub(resolvedId));
       const role = String(club?.membership_role || club?.my_role || '').toUpperCase();
       setCanManageMemberRoles(CAN_MANAGE_MEMBER_ROLES.includes(role));
+      setIsLeader(role === 'LEADER');
     } catch {
       setCanManageMemberRoles(false);
+      setIsLeader(false);
     } finally {
       setIsLoadingRole(false);
     }
@@ -50,10 +54,11 @@ export default function ClubManageScreen() {
   );
   const visibleSections = useMemo(
     () =>
-      clubManageSections.filter((section) =>
-        section.id === 'member-roles' ? canManageMemberRoles : true
-      ),
-    [canManageMemberRoles]
+      clubManageSections.filter((section) => {
+        if (section.leaderOnly) return isLeader;
+        return section.id === 'member-roles' ? canManageMemberRoles : true;
+      }),
+    [canManageMemberRoles, isLeader]
   );
 
   return (
