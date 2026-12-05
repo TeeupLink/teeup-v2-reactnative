@@ -130,9 +130,17 @@ npx eas-cli build -p android --profile production
 
 ## 4. 이후 OTA 배포
 
+**OTA 와 스토어 빌드는 git `main` 에서 낸다.** 2026-12-05 부터 저장소 기본 브랜치가 `main` 이다.
+작업 브랜치는 `main` 으로 PR 을 올린다. (그 전에는 `dev` 가 기본이었고 `main` 은 2026-01 에 멈춰 있었다.
+`dev` 는 더 쓰지 않는다.)
+
 ```bash
+git checkout main && git pull
+npm ci
 npx eas-cli update --branch production --message "무엇을 고쳤는지"
 ```
+
+`--branch production` 은 git 브랜치가 아니라 EAS Update 채널 이름이다.
 
 - 사용자가 앱을 켤 때 새 JS 번들을 내려받아 다음 실행부터 반영된다.
 - **OTA 로 되는 것**: JS/TS 로직, UI, 스타일, 번들에 포함된 이미지·폰트
