@@ -84,7 +84,7 @@
 
 | Method | 경로 | 주요 요청 | 응답 요지 | 앱 호출 위치 | 서버 |
 |--------|------|-----------|-----------|--------------|------|
-| GET | `/clubs/` | `page`, `limit`, `status_filter`(ACTIVE\|INACTIVE), `sido_code`, `gungu_codes[]` (앱은 `search` 도 보냄 — 서버 미지원) | `{ data, total, page, limit, total_pages }` | 클럽 찾아보기 | clubs/base.py:147 |
+| GET | `/clubs/` | `page`, `limit`, `status_filter`(ACTIVE\|INACTIVE), `sido_code`, `gungu_codes[]`, `search`(클럽명·설명·활동지역 부분 일치) | `{ data, total, page, limit, total_pages }` | 클럽 찾아보기 | clubs/base.py:147 |
 | GET | `/clubs/my` | `page`, `limit`, `status_filter`(앱은 `PENDING` 사용) | 위와 같은 형식, 항목에 `membership_status` | 내 클럽, 가입 신청 내역, 모임 생성, 마이 개요 | clubs/base.py:260 |
 | POST | `/clubs/register` | `ClubCreate { name, type, description, sido_code, gungu_codes[], member_count, contact_info, representative_name, additional_info }` | `ClubResponse` (즉시 활성, 생성자 리더) | 클럽 만들기 | clubs/base.py:48 |
 | GET | `/clubs/{club_id}` | - | `ClubResponse` | 클럽 상세·관리 화면들 | clubs/base.py:353 |
@@ -180,7 +180,7 @@
 | POST | `/socials/{id}/join` | `{}` | 참가 | 모임 상세 | types/socials.py:553 |
 | DELETE | `/socials/{id}/leave` | - | 참가 취소 | 모임 상세 | types/socials.py:648 |
 | GET | `/socials/{id}/participants` | - | 참가자 목록 | 모임 상세 | types/socials.py:458 |
-| POST | `/socials/{id}/cancel` | 앱: 본문 `{ reason }` / 서버: **쿼리** `reason` | 취소 | 모임 상세 | types/socials.py:688 (현행화 메모 1) |
+| POST | `/socials/{id}/cancel` | 본문 `{ reason }` (쿼리 `reason` 도 호환) | 취소 | 모임 상세 | types/socials.py (현행화 메모 1) |
 
 ### 2.8 신고·차단 (`/moderation`)
 
@@ -206,11 +206,11 @@
 
 ## 3. 현행화 메모 (앱과 서버가 어긋난 곳)
 
-1. **`POST /socials/{id}/cancel`**: 서버는 `reason: str` 을 쿼리로 받는데 앱은 JSON 본문으로 보낸다. FastAPI 규칙상 422 가 예상된다. 실기기 확인 필요. 라운딩 취소(`/meetings/{id}/cancel`)는 본문 dict 를 받으므로 문제없다.
-2. **`GET /rounds/{id}/score-stats`**: 앱(`meetings/[meetingId]/stats.js`)이 부르지만 백엔드에 없는 경로다. 앱이 실패를 무시하므로 화면은 뜬다. 위 표에서 뺐다.
-3. **`GET /clubs/?search=`**: 서버가 `search` 를 받지 않는다. 클럽 찾아보기 검색이 실제로 걸러지는지 확인 필요.
-4. **클럽 상태 `SUSPENDED`**: 앱의 "정지" 필터 값이지만 `ClubStatus` 에 없다(ACTIVE·INACTIVE 만).
-5. 연결 화면이 없는 `GET /clubs/{id}/activities`, `GET /clubs/applications/{id}` 는 앱 라우트 파일(`activities.js`, `clubs/applications/[applicationId].js`)에서 부르지만 백엔드에 해당 GET 경로가 없고, 화면으로 가는 링크도 없다. 표에서 뺐다.
+1. ~~**`POST /socials/{id}/cancel`**: 서버는 `reason` 을 쿼리로만 받아 앱 호출이 422.~~ **2026-12-05 고침** (BE `fix/social-cancel-reason-body`): 본문 우선, 쿼리 호환, 없으면 기본 사유.
+2. ~~**`GET /rounds/{id}/score-stats`**: 앱이 부르지만 백엔드에 없는 경로.~~ **2026-12-05 고침**: 앱이 더는 부르지 않는다. 통계는 참가자 점수로 계산한다.
+3. ~~**`GET /clubs/?search=`**: 서버가 `search` 를 받지 않았다.~~ **2026-12-05 고침**: 클럽명·설명·활동지역 부분 일치로 거른다.
+4. ~~**클럽 상태 `SUSPENDED`**: 앱의 "정지" 필터 값이지만 `ClubStatus` 에 없다.~~ **2026-12-05 고침**: 앱 필터를 "비공개"(`INACTIVE`)로 바꿨다.
+5. ~~연결 화면이 없는 `GET /clubs/{id}/activities`, `GET /clubs/applications/{id}`~~ **2026-12-05 고침**: 두 화면과 `/clubs/applications*`·활동 CRUD·`/clubs/{id}/upload` 함수를 앱에서 지웠다.
 6. 응답 형식이 엔드포인트마다 다르다(`data`/`items`/`notices`/`inquiries`, `limit`/`size`). 앱은 `src/lib/util/responseUtils.js`(`extractData`, `extractList`)와 `clubUtils.js` `normalizePaginatedResponse` 로 흡수한다. 백오피스 쪽 admin API 정규화(backend #46)는 앱 API 에 적용되지 않았다.
 
 ---
@@ -235,3 +235,4 @@
 | 2026-10-24 | BE 545eaac | `/rounds/{id}/expenses` 별칭 경로 추가 |
 | 2026-11-14 | RN 379ce9b (PR #42) / BE 2dd3fc3 | `GET /app/version` 강제 업데이트 |
 | 2026-12-05 | (커밋 전) | 이 문서 신규 작성 |
+| 2026-12-05 | BE f8137fc·4f1d1ee, RN 7bfe6ab 외 | 소셜 취소 본문 수용, 클럽 검색 지원, 없는 경로 호출 제거, 정지 필터 정리 |
